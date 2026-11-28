@@ -39,7 +39,7 @@
    },
    "extDesc": {
       "description": "Extension description",
-      "message": "将RSS/Atom作为书签等反馈"
+      "message": "RSS订阅器，由经典RSS LIVE LINKS修改而来，操作简单、功能齐全。"
    },
    "extName": {
       "description": "Extension name",

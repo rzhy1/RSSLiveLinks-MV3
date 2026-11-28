@@ -39,7 +39,7 @@
    },
    "extDesc": {
       "description": "Extension description",
-      "message": "Your RSS/Atom feeds as bookmarks and a whole lot more. Manifest V3 fork of RSS Live Links."
+      "message": "RSS reader derived from the classic RSS Live Links - simple to use and feature-rich. Manifest V3 fork of RSS Live Links."
    },
    "extName": {
       "description": "Extension name",

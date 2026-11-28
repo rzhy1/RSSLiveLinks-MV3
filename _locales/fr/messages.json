@@ -39,7 +39,7 @@
    },
    "extDesc": {
       "description": "Extension description",
-      "message": "Fournit un lecteur de flux RSS avec abonnement"
+      "message": "Lecteur RSS dérivé du classique RSS Live Links - simple d'utilisation et complet."
    },
    "extName": {
       "description": "Extension name",

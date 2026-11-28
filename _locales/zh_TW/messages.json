@@ -39,7 +39,7 @@
    },
    "extDesc": {
       "description": "Extension description",
-      "message": "為來自RSS更新源的內容提供書籤式的超連結"
+      "message": "RSS 訂閱器，由經典 RSS LIVE LINKS 修改而來，操作簡單、功能齊全。"
    },
    "extName": {
       "description": "Extension name",
