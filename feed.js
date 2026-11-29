@@ -250,6 +250,9 @@ Feed.prototype.handleUpdate = function(data) {
 		this.endUpdate(false);
 	} else if (!data.changed) {
 		this.setError(undefined);
+		if (data.metadataChanged) {
+			this.applyMetadata(data);
+		}
 		this.endUpdate(false);
 	} else {
 		this.populate(data);
@@ -326,7 +329,37 @@ Feed.prototype.populate = function(data) {
 	}
 	this._setState();
 	this.deletedSeenStates.trim(this.maxItemsSize);
-}	
+}
+
+/*
+ * 仅提交 Feed 元数据（条目未变化时使用）。
+ * 保证标题、主页、TTL、内容哈希等不会因为条目差异为空而被整体丢弃。
+ */
+Feed.prototype.applyMetadata = function(data) {
+
+	var newData = data.feed;
+	if (newData.feedTitle && newData.feedTitle != this.feedTitle) {
+		this.feedTitle = newData.feedTitle;
+	}
+	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
+		this.imageSrc = newData.faviconURL;
+	}
+	if (newData.moreStories) {
+		this.data.moreStories = newData.moreStories;
+	}
+	if (typeof newData.ttl === 'number') {
+		this.data.ttl = newData.ttl;
+	}
+	if (newData.pubDate) {
+		this.data.pubDate = newData.pubDate;
+	}
+	if (newData.updateCycleId !== undefined) {
+		this.data.updateCycleId = newData.updateCycleId;
+	}
+	if (newData.txtHash) {
+		this.data.txtHash = newData.txtHash;
+	}
+}
 
 Feed.prototype.setSeenStateByGuid = function(guid, state) {
 	if (state instanceof Object) {

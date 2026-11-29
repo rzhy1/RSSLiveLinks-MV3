@@ -248,6 +248,11 @@ function processItems(data, newItems) {
 		responseFeed.itemsByGuid = newItemsByGuid;
 		responseFeed.itemGuids = newItemGuids;
 		responseFeed.deletedItems = newDeletedItems;
+	} else {
+		// 条目未变，但能走到这里说明 Feed 原始文本已变（txtHash 不同）。
+		// 标记为“仅元数据变化”，让主线程提交标题 / 主页 / TTL / 哈希，
+		// 否则这些元数据会随 changed === false 一起被丢弃。
+		response.metadataChanged = true;
 	}
 	responseFeed.stats = {additions, deletions, moves, mods};
 	return changed;

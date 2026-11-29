@@ -29,10 +29,9 @@
     if (window.rssFinderInitialized) return;
     window.rssFinderInitialized = true;
     
-    // BFCache 处理：页面从往返缓存恢复时重置标记，以便下次注入重新检测
-    const resetState = () => window.rssFinderInitialized = false;
-    window.addEventListener('pageshow', resetState);
-    window.addEventListener('load', resetState);
+    // 注意：不要在 load / pageshow 时重置上面的标记。
+    // 重置会让 SW 每次唤醒后的重新注入再次走完整初始化，重复注册监听器并重复检测。
+    // BFCache 恢复由文件末尾的 pageshow 监听器单独处理（只重跑检测，不重新初始化）。
     
     const DEBUG = true;
     const log = (...args) => DEBUG && console.log('[RSS-FINDER]', ...args);
@@ -320,12 +319,21 @@
         return candidates;
     };
     
-    // 主执行流程
-    log('Initialized at', new Date().toISOString());
-    if (!detectFeedContent()) {
-        // 总是发消息 —— 即使 scanLinks 没找到任何候选，
-        // 后台也需要知道当前页面以便触发常见路径探测回退
-        const links = scanLinks();
-        sendCandidates(links);
-    }
+    // 检测主流程：首次注入与 BFCache 恢复共用同一份逻辑
+    const runDetection = () => {
+        log('Detection started at', new Date().toISOString());
+        if (!detectFeedContent()) {
+            // 总是发消息 —— 即使 scanLinks 没找到任何候选，
+            // 后台也需要知道当前页面以便触发常见路径探测回退
+            const links = scanLinks();
+            sendCandidates(links);
+        }
+    };
+
+    // BFCache 恢复：页面从往返缓存还原时重新检测一次
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) runDetection();
+    });
+
+    runDetection();
 })();
