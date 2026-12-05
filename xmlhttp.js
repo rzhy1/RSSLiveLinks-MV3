@@ -1,25 +1,45 @@
 /**
- * RSS Live Links - 增强版：三代理轮询机制的CORS代理服务
+ * RSS Live Links - CORS 代理回退机制
  */
  
 // 可用的CORS代理服务列表（按优先级排序）
+// 注意：corsproxy.io 的公开免费层已要求 API key，匿名调用返回 401，故移除。
+// 注意：原先第一顺位的自建 Cloudflare Worker 端点已无法确认可用，一并移除。
 const CORS_PROXY_SERVICES = [   
-	{
-        name: 'Cloudflare Workers',
-        format: url => `https://hidden-poetry-f91c.rzhyhc.workers.dev/?url=${encodeURIComponent(url)}`
-    },
     {
         name: 'allorigins.win',
+        thirdParty: true,
         format: url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
-    },
-    {
-        name: 'corsproxy.io',
-        format: url => `https://corsproxy.io/?${encodeURIComponent(url)}`
     }
 ];
 
-// 当前使用的代理索引
-let currentProxyIndex = 0;
+// 是否允许使用第三方公共 CORS 代理（默认允许；可在设置页关闭，避免订阅地址交给第三方）
+var allowThirdPartyProxy = true;
+function setAllowThirdPartyProxy(allow) {
+    allowThirdPartyProxy = !!allow;
+}
+
+function isProxyAllowed(index) {
+    if (index < 0 || index >= CORS_PROXY_SERVICES.length) return false;
+    return !CORS_PROXY_SERVICES[index].thirdParty || allowThirdPartyProxy;
+}
+
+function nextAllowedProxyIndex(from) {
+    var n = CORS_PROXY_SERVICES.length;
+    for (var k = 0; k < n; k++) {
+        var i = (from + k) % n;
+        if (isProxyAllowed(i)) return i;
+    }
+    return -1;
+}
+
+function allowedProxyCount() {
+    var count = 0;
+    for (var i = 0; i < CORS_PROXY_SERVICES.length; i++) {
+        if (isProxyAllowed(i)) count++;
+    }
+    return count;
+}
 
 function XMLHttpRequestManager() {
     this.requestQueue = [];
@@ -48,16 +68,21 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
     }
 };
 
-XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout) {
+XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy) {
+    const proxied = !!preferProxy;
+    const firstProxy = proxied ? nextAllowedProxyIndex(0) : -1;
+    const proxyCount = allowedProxyCount();
     const requestData = { 
         url, 
         context, 
         doneFunc, 
         failFunc, 
         timeout, 
-        isProxied: false,
-        proxyIndex: -1,  // -1 表示未使用代理
-        retryCount: 0    // 重试计数器
+        isProxied: proxied && firstProxy >= 0,
+        proxyIndex: firstProxy,       // -1 表示未使用代理
+        retryCount: 0,                // 已重试次数
+        // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
+        maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
     this.requestQueue.push(requestData);
     this._runNextInQueue();
@@ -73,7 +98,7 @@ function XMLHttpRequestor(manager, requestData) {
 
 XMLHttpRequestor.prototype._run = function() {
     const xhr = new XMLHttpRequest();
-    const { url, timeout, doneFunc, failFunc, context, isProxied, proxyIndex } = this.requestData;
+    const { url, timeout, doneFunc, context, isProxied, proxyIndex } = this.requestData;
 
     xhr.addEventListener('loadend', () => {
         if (!this.isRetrying) {
@@ -87,87 +112,87 @@ XMLHttpRequestor.prototype._run = function() {
         const proxyService = CORS_PROXY_SERVICES[proxyIndex];
         console.log(`Using proxy: ${proxyService.name}`);
         requestUrl = proxyService.format(url);
+        // 防缓存：外层 URL 追加时间戳，避免代理/CDN 直接命中上一次的缓存响应
+        requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
     } else {
         requestUrl = url;
     }
-    
-    xhr.open("GET", requestUrl, true);
-    
-    const timeoutSeconds = parseInt(timeout, 10);
-    xhr.timeout = timeoutSeconds > 0 ? timeoutSeconds * 1000 : 0; 
-    
-    // 仅对原始请求禁用缓存
-    if (!isProxied) {
-        xhr.setRequestHeader("Cache-Control", "no-cache, no-store, max-age=0");
-        xhr.setRequestHeader("Pragma", "no-cache");
-    }
-    
-    xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-            // 代理请求成功时，如果当前索引不是首选代理，则恢复首选
-            if (isProxied && proxyIndex !== 0) {
-                console.log(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} succeeded, reverting to primary proxy`);
-                currentProxyIndex = 0;
-            }
-            doneFunc(context, xhr.responseXML, xhr.responseText);
-        } else {
-            this.handleFailure(`HTTP Error: ${xhr.status} - ${xhr.statusText}`);
-        }
-    };
-
-    xhr.onerror = () => {
-        this.handleFailure("Network request failed");
-    };
-
-    xhr.ontimeout = () => {
-        this.handleFailure(`Request timed out after ${timeoutSeconds} seconds`);
-    };
 
     try {
+        xhr.open("GET", requestUrl, true);
+        xhr.responseType = 'text';
+        
+        const timeoutSeconds = parseInt(timeout, 10);
+        xhr.timeout = timeoutSeconds > 0 ? timeoutSeconds * 1000 : 0; 
+        
+        // 仅对原始请求禁用缓存
+        if (!isProxied) {
+            xhr.setRequestHeader("Cache-Control", "no-cache, no-store, max-age=0");
+            xhr.setRequestHeader("Pragma", "no-cache");
+        }
+        
+        xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                // 记录本次是否经由代理，供上层按订阅记忆代理偏好
+                if (context) context.usedProxy = !!isProxied;
+                doneFunc(context, null, xhr.responseText);
+            } else {
+                this.handleFailure(`HTTP Error: ${xhr.status} - ${xhr.statusText}`);
+            }
+        };
+
+        xhr.onerror = () => {
+            this.handleFailure("Network request failed");
+        };
+
+        xhr.ontimeout = () => {
+            this.handleFailure(`Request timed out after ${timeoutSeconds} seconds`);
+        };
+        
         xhr.send();
     } catch (e) {
+        // 同步异常不会触发 loadend；若 handleFailure 未安排重试，必须手动归还并发槽位
         this.handleFailure(`Failed to send request: ${e.message}`);
+        if (!this.isRetrying) {
+            this.manager._requestFinished();
+        }
     }
 };
 
 XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
-    const { url, context, failFunc, isProxied, proxyIndex, retryCount } = this.requestData;
+    const { url, context, failFunc, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
 
-    // 动态计算最大重试次数（1次原始请求 + 所有代理各1次）
-    const MAX_RETRIES = 1 + CORS_PROXY_SERVICES.length;
-    
-    if (retryCount >= MAX_RETRIES) {
+    // 尝试次数 = 1 次直连 + 每个代理各 1 次（代理优先时只有各代理）
+    if (retryCount + 1 >= maxAttempts) {
         failFunc(context, `All attempts failed: ${errorMessage}`);
         return;
     }
 
+    this.isRetrying = true;
+    this.requestData.retryCount = retryCount + 1;
+
     if (isProxied) {
-        // 代理请求失败 - 尝试下一个代理
-        const nextProxyIndex = (proxyIndex + 1) % CORS_PROXY_SERVICES.length;
-        
+        // 代理请求失败 - 尝试下一个允许使用的代理
+        const nextProxyIndex = nextAllowedProxyIndex(proxyIndex + 1);
+        if (nextProxyIndex < 0) {
+            failFunc(context, `All attempts failed: ${errorMessage}`);
+            return;
+        }
         console.warn(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} failed (${errorMessage}), switching to: ${CORS_PROXY_SERVICES[nextProxyIndex].name}`);
-        
-        this.isRetrying = true;
         this.requestData.proxyIndex = nextProxyIndex;
-        this.requestData.retryCount = retryCount + 1;
-        
-        // 更新全局当前代理索引
-        currentProxyIndex = nextProxyIndex;
-        
-        this.manager._requestFinished();
-        this.manager.requestQueue.unshift(this.requestData);
-        this.manager._runNextInQueue();
     } else {
-        // 原始请求失败 - 切换到代理模式
+        // 原始请求失败 - 切换到代理模式，从第一个允许的代理开始
+        const firstProxy = nextAllowedProxyIndex(0);
+        if (firstProxy < 0) {
+            failFunc(context, `All attempts failed: ${errorMessage}`);
+            return;
+        }
         console.warn(`Direct request failed for ${url}, enabling proxy mode (${errorMessage})`);
-        this.isRetrying = true;
-        
         this.requestData.isProxied = true;
-        this.requestData.proxyIndex = currentProxyIndex;
-        this.requestData.retryCount = retryCount + 1;
-        
-        this.manager._requestFinished();
-        this.manager.requestQueue.unshift(this.requestData);
-        this.manager._runNextInQueue();
+        this.requestData.proxyIndex = firstProxy;
     }
+
+    // 排队顺序：先入队再记完成，避免重试被插到正在等待的订阅源之前反复抢占队首
+    this.manager.requestQueue.push(this.requestData);
+    this.manager._requestFinished();
 };

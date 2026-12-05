@@ -42,6 +42,8 @@ var options = {
 	maxItems: 10,
 	defaultTtl: 5,
 	defaultTimeout: 45,
+	// 允许使用第三方公共 CORS 代理；关闭后只用自建代理，订阅地址不会交给第三方
+	allowThirdPartyProxy: true,
 	unlimitedItems: false,
 	sortItemsByDate: false,
 	showUnseenFirst: false,
@@ -95,7 +97,7 @@ function init() {
 	initStep("getManifest", getManifest);
 	initStep("earlyInitBookmarks", earlyInitBookmarks);
 	initStep("loadSavedState", loadSavedState);
-	initStep("initContextMenus", initContextMenus);
+	// MV3: 右键菜单由 service_worker.js 注册（offscreen 文档没有 chrome.contextMenus）
 	initStep("setWorkerStrategy", setWorkerStrategy);
 	initStep("changeMaxConcurrentRequests", changeMaxConcurrentRequests);
 	initStep("autoUpdateFeeds", autoUpdateFeeds);
@@ -184,8 +186,13 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         
         // 触发主动探测
         const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, text/xml, application/xml;q=0.9, */*;q=0.1';
-        const probed = await probeFeedPaths(origin, tabId, [], FEED_ACCEPT);
-        validatingTabs.delete(tabId);
+        let probed;
+        try {
+            probed = await probeFeedPaths(origin, tabId, [], FEED_ACCEPT);
+        } finally {
+            // 无论探测是否抛错都要释放锁，否则该标签页将永久无法再检测订阅源
+            validatingTabs.delete(tabId);
+        }
         
         // 写入缓存
         probeCache.set(origin, { timestamp: now, feeds: probed });
@@ -323,7 +330,12 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
     //    <link rel="alternate"> 的站点。
     // ============================================================
     if (validFeeds.length === 0 && origin) {
-        const probed = await probeFeedPaths(origin, tabId, candidates, FEED_ACCEPT);
+        let probed = [];
+        try {
+            probed = await probeFeedPaths(origin, tabId, candidates, FEED_ACCEPT);
+        } catch (e) {
+            console.warn("[VALIDATOR] probeFeedPaths failed:", e);
+        }
         if (probed.length > 0) {
             console.log(`[VALIDATOR] Probe found ${probed.length} feeds!`);
             validFeeds.push(...probed);
@@ -643,34 +655,45 @@ function isFeedContentType(contentType) {
 async function fetchPartialContent(url, maxBytes, extraHeaders) {
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
-        
+        let timeoutId = setTimeout(() => controller.abort(), 5000);
+
         const fetchOpts = { signal: controller.signal };
         if (extraHeaders) fetchOpts.headers = extraHeaders;
-        
+
         const response = await fetch(url, fetchOpts);
-        
+
         clearTimeout(timeoutId);
-        
+
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-        
+
+        // 读取正文阶段也要有超时保护（仅靠响应头之后的 5s 定时器会被 clear 掉）
+        timeoutId = setTimeout(() => controller.abort(), 8000);
+
         const reader = response.body.getReader();
         let receivedLength = 0;
         let chunks = [];
         let isDone = false;
-        
-        while (!isDone && receivedLength < maxBytes) {
-            const { done, value } = await reader.read();
-            
-            if (done) {
-                isDone = true;
-                break;
+
+        try {
+            while (!isDone && receivedLength < maxBytes) {
+                const { done, value } = await reader.read();
+
+                if (done) {
+                    isDone = true;
+                    break;
+                }
+
+                chunks.push(value);
+                receivedLength += value.length;
             }
-            
-            chunks.push(value);
-            receivedLength += value.length;
+        } finally {
+            clearTimeout(timeoutId);
+            // 读够 maxBytes 后主动取消，避免大文件在后台继续下载
+            if (!isDone) {
+                try { await reader.cancel(); } catch (e) { /* 已取消或流已关闭 */ }
+            }
         }
         
         // 组合读取的内容
@@ -1228,6 +1251,10 @@ function loadOptions() {
             console.error("Failed to parse options, using defaults.", e);
         }
 	}
+	// 把“是否允许第三方代理”同步给请求层（xmlhttp.js），默认允许以保持原有行为
+	if (typeof setAllowThirdPartyProxy === 'function') {
+		setAllowThirdPartyProxy(options.allowThirdPartyProxy !== false);
+	}
 }
 
 function loadAndSetSeenStates() {
@@ -1384,6 +1411,14 @@ function updateOptions(newOptions) {
 		if (key == "maxItems" || key == "unlimitedItems" || key == "defaultTtl") {
 			if (options[key] != newOptions[key]) {
 				options[key] = newOptions[key];
+				mods = true;
+			}
+		} else if (key == "allowThirdPartyProxy") {
+			if (options[key] != newOptions[key]) {
+				options[key] = newOptions[key];
+				if (typeof setAllowThirdPartyProxy === 'function') {
+					setAllowThirdPartyProxy(options[key] !== false);
+				}
 				mods = true;
 			}
 		} else if (key == "useAvailableIcon" || key == "maintainBadge") {
@@ -1888,6 +1923,13 @@ var nextPlay = 0;
 
 function setWorkerStrategy() {
 
+	// MV3/本构建：Web Worker 线程没有 DOMParser，feedWorker.js 无法在 worker 中解析
+	// XML/RSS，启用该选项会导致全部更新失败。此处强制走 direct 路径（界面已隐藏该选项）。
+	if (options.useWebWorker) {
+		console.warn("useWebWorker is not supported in this build (no DOMParser in workers); using direct requests.");
+		options.useWebWorker = false;
+	}
+
 	if (options.useWebWorker) {
 		if (!rssllWebWorker) {
 			try {
@@ -1929,18 +1971,26 @@ function clearRssCache() {
     feedInfo.feeds.forEach(feed => {
         let isStuck = false;
 
-        // 条件1：updating 长时间未完成（超过1分钟）
-        if (feed.updating && feed.updated && now - feed.updated.getTime() > 1 * 60 * 1000) {
+        // 条件1：updating 长时间未完成（阈值放宽到 5 分钟，避免长超时/代理链被误判）
+        if (feed.updating && feed.updated && now - feed.updated.getTime() > 5 * 60 * 1000) {
             isStuck = true;
         }
 
-        // 条件2：有错误信息，说明上次更新失败
-        if (feed.error) {
-            isStuck = true;
-        }
+        // 条件2（已移除）：原先“只要 feed.error 就重置”会每 15 分钟强制重载，
+        // 使 feed.js 的指数退避失效。失败重试已由 endUpdate 的退避 + 到期调度负责。
 
-        // 条件3：expire 设得太远但实际没更新（可能服务器一直304）
-        if (feed.expire && feed.expire.getTime() - now > 60 * 60 * 1000) {
+        // 条件3：expire 远超该订阅自身请求的刷新间隔（可能 TTL/pubDate 异常）
+        // 阈值必须按订阅配置计算，否则“1 天”这类长间隔会被误判为卡住，每 15 分钟被强制重载
+        let expectedInterval = 5 * 60 * 1000;
+        if (feed.refreshTime && feed.refreshTime != "TTL") {
+            expectedInterval = feed.refreshTime * 60 * 1000;
+        } else if (feed.data && feed.data.ttl > 0) {
+            expectedInterval = feed.data.ttl * 60 * 1000;
+        } else if (feed.defaultTtl > 0) {
+            expectedInterval = feed.defaultTtl * 60 * 1000;
+        }
+        const expireLimit = Math.max(expectedInterval * 2, 2 * 60 * 60 * 1000);
+        if (feed.expire && feed.expire.getTime() - now > expireLimit) {
             isStuck = true;
         }
 

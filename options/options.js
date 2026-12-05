@@ -232,6 +232,12 @@ function save_options() {
 		optionMods = true;
 	}	
 
+	// 未保存过该选项时视为默认允许（true），保持原有行为
+	if ((options.allowThirdPartyProxy !== false) != allowThirdPartyProxy.checked) {
+		newOptions.allowThirdPartyProxy = allowThirdPartyProxy.checked;
+		optionMods = true;
+	}
+
 	if (options.askOnUpdate != askOnUpdate.checked) {
 		newOptions.askOnUpdate = askOnUpdate.checked;
 		optionMods = true;
@@ -407,6 +413,7 @@ function restore_options_body() {
 	openFirst.checked = options.openFirst;
 	maintainBadge.checked = (options.maintainBadge  == true);
 	useWebWorker.checked = options.useWebWorker;
+	allowThirdPartyProxy.checked = (options.allowThirdPartyProxy !== false);
 	animateButton.checked = options.animateButton;
 	useAvailableIcon.checked = (options.useAvailableIcon == true);
 	focusFirstTab.checked = options.focusFirstTab;
@@ -950,16 +957,17 @@ function getOutlineElements(subs) {
 }
 
 function addOutline(outline) {
-	var type = outline.getAttribute("type");
-	if (type == "rss") {
-		var url = outline.getAttribute("xmlUrl");
+	var type = (outline.getAttribute("type") || "").toLowerCase();
+	var url = outline.getAttribute("xmlUrl");
+	// OPML 的 type 大小写不统一，且 Atom/Feed 也常写成 rss/atom/feed，这里统一按小写判断
+	if (url && (type === "rss" || type === "atom" || type === "feed")) {
 		var name = outline.getAttribute("title");
 		if (!name) {
 			var name = outline.getAttribute("text");
 		}
 
 
-		if (url && name && !subscriptionsByURL[url]) {
+		if (name && !subscriptionsByURL[url]) {
 			var newFeed= {url: url, 
 				name: name, 
 				group: undefined, 

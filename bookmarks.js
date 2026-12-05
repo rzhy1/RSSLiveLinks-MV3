@@ -41,6 +41,27 @@ var firstTime = false;
 
 var bookmarksInitialized = false;
 
+function callBookmarks(method, args, callback) {
+	if (typeof chrome !== 'undefined' && chrome.bookmarks && typeof chrome.bookmarks[method] === 'function') {
+		var callArgs = args ? args.slice() : [];
+		callArgs.push(function(res) {
+			void chrome.runtime.lastError;
+			if (callback) callback(res);
+		});
+		chrome.bookmarks[method].apply(chrome.bookmarks, callArgs);
+		return;
+	}
+	chrome.runtime.sendMessage(
+		{type: 'rssll_bookmarks', method: method, args: args || []},
+		function(resp) {
+			void chrome.runtime.lastError;
+			if (callback) {
+				callback(resp && !resp.error ? resp.result : undefined);
+			}
+		}
+	);
+}
+
 function onRemovedCallback(id, info) {
 	var feed = feedsByFolderId[id];
 	if (feed) {
@@ -60,7 +81,7 @@ function deleteBookmarkFolder(feed, doneFunction) {
 			saveFolderIds();
 			delete feedsByFolderId[folderId];
 			feed.useBookmarkFolder = false;
-			chrome.bookmarks.removeTree(folderId);
+			callBookmarks('removeTree', [folderId]);
 		}
 	} catch(e) { console.error("Error in 'deleteBookmarkFolder' for feed '"+feed.name+"': " + e); }
 	if (doneFunction) {
@@ -86,7 +107,7 @@ function renameBookmarkFolder(feed, newName) {
 			console.warn("Bookmark folder for \"" + oldName + "\" has disappeared");
 			deleteBookmarkFolder(feed);
 		} else if (nodes[0].title == oldName) {
-			chrome.bookmarks.update(folderId, {title: newName}, function(node) {
+			callBookmarks('update', [folderId, {title: newName}], function(node) {
 				if (!node) {
 					console.warn("Bookmark folder for \"" + oldName + "\" has disappeared");
 					deleteBookmarkFolder(feed);
@@ -96,16 +117,16 @@ function renameBookmarkFolder(feed, newName) {
 	};
 	try {
 		if (folderId) {
-			chrome.bookmarks.get(folderId, doRename);
+			callBookmarks('get', [folderId], doRename);
 		}
 	} catch(e) { console.error("Error in 'renameBookmarkFolder' for feed '"+feed.name+"': " + e); }
 }
 
 function createBookmarkFolder(feed, doneFunction, parentFolder) {
 	try {
-		var parms = {parentId: (parentFolder ? parentFolder.id : homeFolder.id), title: feed.name};
-		chrome.bookmarks.create(
-			parms, 
+		var parentId = parentFolder ? parentFolder.id : (homeFolder ? homeFolder.id : "1");
+		var parms = {parentId: parentId, title: feed.name};
+		callBookmarks('create', [parms],
 			function(folder) {
 				if (!folder) {
 					console.error("Failed to create bookmark folder \"" + feed.name + "\" in parent id " + parentId);
@@ -138,7 +159,7 @@ function checkAllFeedFolders() {
 
 function checkFeedFolder(feed, doneData) {
 	var folderId = folderIds[feed.url];
-	if (folderId) {
+	if (!folderId) {
 		doneData.count--;
 		if (doneData.count <= 0 && doneData.changes) {
 			saveFolderIds();
@@ -146,10 +167,10 @@ function checkFeedFolder(feed, doneData) {
 		}
 		return;
 	}
-	chrome.bookmarks.get(folderId, function(nodes) {
-		if (nodes.length == 0) {
-			delete folderIds[folderId];
-			delete feedsByFolderId[node.id]
+	callBookmarks('get', [folderId], function(nodes) {
+		if (!nodes || nodes.length == 0) {
+			delete folderIds[feed.url];
+			delete feedsByFolderId[folderId];
 			feed.useBookmarkFolder = false;
 			doneData.changes = true;
 		}
@@ -163,7 +184,9 @@ function checkFeedFolder(feed, doneData) {
 
 function earlyInitBookmarks() {
 	firstTime = loadFolderIds();
-	chrome.bookmarks.onRemoved.addListener(onRemovedCallback);
+	if (typeof chrome !== 'undefined' && chrome.bookmarks && chrome.bookmarks.onRemoved) {
+		chrome.bookmarks.onRemoved.addListener(onRemovedCallback);
+	}
 }
 
 function initBookmarks() {
@@ -208,13 +231,17 @@ function initBookmarks() {
 	};
 
 	var runFeedFolderCheck = function (feed) {
-		chrome.bookmarks.get(folderIds[feed.url], function(nodes1) {
+		callBookmarks('get', [folderIds[feed.url]], function(nodes1) {
 			initCheckFeedFolder(nodes1, feed);
 			feedCheckDone();
 		});
 	};
 
 	var initCheckFeedFolders = function () {
+		if (feedInfo.feeds.length === 0) {
+			feedCheckDone();
+			return;
+		}
 		for (var i = 0; i < feedInfo.feeds.length; ++i) {
 			var feed = feedInfo.feeds[i];
 			if (folderIds[feed.url]) {
@@ -230,11 +257,11 @@ function initBookmarks() {
 		}
 	};
 
-	chrome.bookmarks.get("1", function(nodes) {
-		if (nodes.length == 0) {
-		console.warn("Folder 1 not present");
-			chrome.bookmarks.get("0", function(nodes1) {
-				homeFolder = nodes1[0];
+	callBookmarks('get', ["1"], function(nodes) {
+		if (!nodes || nodes.length == 0) {
+			console.warn("Folder 1 not present");
+			callBookmarks('get', ["0"], function(nodes1) {
+				homeFolder = (nodes1 && nodes1.length > 0) ? nodes1[0] : {id: "0"};
 				if (!firstTime) {
 					initCheckFeedFolders();
 				}
@@ -258,7 +285,12 @@ function loadFolderIds() {
 		saveFolderIds();
 		return true;	
 	} else {
-		folderIds = JSON.parse(folderIdsJSON);
+		try {
+			folderIds = JSON.parse(folderIdsJSON) || {};
+		} catch (e) {
+			console.error("Failed to parse folderIds, resetting:", e);
+			folderIds = {};
+		}
 		return false;
 	}
 }
@@ -279,8 +311,8 @@ function clearFolder(folder, feed, doneFunction, doneDoneFunction) {
 		}
 	};
 
-	chrome.bookmarks.getChildren(folder.id, function(nodes){
-		nodeCount = nodes.length;
+	callBookmarks('getChildren', [folder.id], function(nodes){
+		nodeCount = nodes ? nodes.length : 0;
 		if (nodeCount == 0) {
 			if (doneFunction) {
 				doneFunction(feed, folder, doneDoneFunction);
@@ -288,9 +320,9 @@ function clearFolder(folder, feed, doneFunction, doneDoneFunction) {
 		} else {
 			nodes.forEach( function(item) {
 				if (item.url && item.url.length > 0) {
-					chrome.bookmarks.remove(item.id, nodesDeleted);
+					callBookmarks('remove', [item.id], nodesDeleted);
 				} else {
-					chrome.bookmarks.removeTree(item.id, nodesDeleted);
+					callBookmarks('removeTree', [item.id], nodesDeleted);
 				}
 			});
 		}
@@ -358,11 +390,10 @@ function createBookmark(parentId, item, index, doneData, debugString) {
 		if (index != undefined) {
 			parms.index = index;
 		}
-		chrome.bookmarks.create(
-			parms,
+		callBookmarks('create', [parms],
 			function(newNode) {finishedCreateBookmark(newNode, myItem, doneData, debugString)});
 	} catch(e) { 
-		console.error("Error in 'createBookmark' for feed '"+item.feed.name+"': " + e); 
+		console.error("Error in 'createBookmark' for feed '" + (doneData && doneData.feed ? doneData.feed.name : '') + "': " + e); 
 		finishedBookmarkUpdate(doneData, (debugString ? (debugString + " (error)") : null));
 	}
 }
@@ -383,20 +414,26 @@ function updateBookmarkFolder(feed, doneFunction) {
 		try {
 			if (!clearedFolders[folderId]) {
 				if (!feed.error) {
-					chrome.bookmarks.get(folderId, function (nodes) {
+					clearedFolders[folderId] = true;
+					callBookmarks('get', [folderId], function (nodes) {
 						if ((nodes) && nodes.length > 0) {
 							clearFolder(nodes[0], feed, internalLoadBookmarkFolder, doneFunction);
+						} else {
+							console.warn("Bookmark folder for \"" + feed.name + "\" has disappeared");
+							deleteBookmarkFolder(feed);
+							feed.folderLoading = false;
+							if (doneFunction) doneFunction(feed);
 						}
 					});
-					clearedFolders[folderId] = true;
 				} else {
 					console.log("NOT clearing bookmarks for " + feed.name + ": feed is in error at the moment");
+					feed.folderLoading = false;
 				}
 			} else {
 				internalUpdateBookmarkFolder(feed, folderId, doneFunction);
 			}
 		} catch(e) { 
-			console.error("Error in 'updateBookmarkFolder' for feed '"+feed.title+"': " + e);
+			console.error("Error in 'updateBookmarkFolder' for feed '"+feed.name+"': " + e);
 			feed.folderLoading = false;
 		}
 	}
@@ -406,7 +443,7 @@ function internalUpdateBookmarkFolder(feed, folderId, doneFunction) {
 	console.log("Updating bookmarks for " + feed.name);
 	var doneData = {feed: feed, doneFunction: doneFunction};
 
-	chrome.bookmarks.getChildren(folderId, function (bookmarks) {
+	callBookmarks('getChildren', [folderId], function (bookmarks) {
 		performFolderUpdates(doneData, bookmarks);
 	});
 }
@@ -487,15 +524,23 @@ function performFolderUpdates(doneData, bookmarks) {
 		} else {
 			if (item.moved) {
 				try {
-					chrome.bookmarks.move(item.bookmarkId, {parentId: folderId, index: j});
-				} catch(e) { console.error("Error in 'chrome.bookmarks.move' for item '"+item.title+"': " + e); }	
-				finishedBookmarkUpdate(doneData, "move");
+					callBookmarks('move', [item.bookmarkId, {parentId: folderId, index: j}], function() {
+						finishedBookmarkUpdate(doneData, "move");
+					});
+				} catch(e) {
+					console.error("Error in 'bookmarks.move' for item '"+item.title+"': " + e);
+					finishedBookmarkUpdate(doneData, "move");
+				}
 			}
 			if (item.modified) {
 				try {
-					chrome.bookmarks.update(item.bookmarkId, {title: getItemTitle(item)});
-				} catch(e) { console.error("Error in 'chrome.bookmarks.update' for item '"+item.title+"': " + e); }
-				finishedBookmarkUpdate(doneData, "update");
+					callBookmarks('update', [item.bookmarkId, {title: getItemTitle(item)}], function() {
+						finishedBookmarkUpdate(doneData, "update");
+					});
+				} catch(e) {
+					console.error("Error in 'bookmarks.update' for item '"+item.title+"': " + e);
+					finishedBookmarkUpdate(doneData, "update");
+				}
 			}
 		}
 	}
@@ -505,18 +550,17 @@ function performFolderUpdates(doneData, bookmarks) {
 	 */
 	for (var j = 0; j < deletedItems.length ; ++j) {
 		try {
-			chrome.bookmarks.remove(deletedItems[j].id);
-		} catch(e) { console.error("Error in 'chrome.bookmarks.remove' for id '"+deletedItems[j].title+"': " + e); }
-		finishedBookmarkUpdate(doneData, "delete");
+			callBookmarks('remove', [deletedItems[j].id], function() {
+				finishedBookmarkUpdate(doneData, "delete");
+			});
+		} catch(e) {
+			console.error("Error in 'bookmarks.remove' for id '"+deletedItems[j].title+"': " + e);
+			finishedBookmarkUpdate(doneData, "delete");
+		}
 	}
 }
 
-function getItemTitle(item) {
-	if (!item.displayTitle) {
-		item.displayTitle = item.title ? trim11(unhtml(item.title)) : "(no title)";
-	}
-	return item.displayTitle;
-}
+/* getItemTitle lives in utilities.js */
 
 /*
  * One-time function for converting "RSS Live Links" folders to the
@@ -573,11 +617,13 @@ function migrateBookmarks() {
 	}
 
 	var scanFolders = function(nodes) {
-		getFolderChildren(nodes);
+		if (nodes) {
+			getFolderChildren(nodes);
+		}
 		if (!done) {
 			console.log("RSS Live Links home folder not found - no conversion necessary");
 		}
 	}
 
-	chrome.bookmarks.getTree(scanFolders);
+	callBookmarks('getTree', [], scanFolders);
 }

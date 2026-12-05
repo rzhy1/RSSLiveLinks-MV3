@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "Segna tutti gli elementi come letti e chiudi il feed\n(ctrl-click per tenere aperto)"
    },
+   "feeds_loading_progress": {
+      "message": "Caricamento $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "caricamento di $number$ feed...",
@@ -777,5 +786,11 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "Consenti proxy CORS di terze parti"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "Se l'accesso diretto fallisce, l'URL del feed viene inviata al proxy pubblico api.allorigins.win. Disattiva per non usare alcun proxy."
    }
 }

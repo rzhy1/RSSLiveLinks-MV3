@@ -30,18 +30,29 @@ var xmk_link = 'https://chrome.google.com/webstore/detail/ajpgkpeckebdhofmmjfgcj
 var faq_link = 'https://docs.google.com/document/d/1xkhZUUh-ezevyxEtpynfF5iUBTEJD-dGWzRaFelLuW4/edit'
 var gcb_link = 'https://code.google.com/p/chromium/issues/detail?id=261140'
 function init() {
-	window.addEventListener("contextmenu", function () {return false;}, false);
-	document.getElementById('rn1').addEventListener("click", function () {showUrl(rln_link, false);}, false);
-	document.getElementById('xmk').addEventListener("click", function () {showUrl(xmk_link, false);}, false);
-	document.getElementById('rn2').addEventListener("click", function () {showUrl(rln_link, false);}, false);
-	document.getElementById('rn3').addEventListener("click", function () {showUrl(rln_link, false);}, false);
-	document.getElementById('faq').addEventListener("click", function () {showUrl(faq_link, false);}, false);
-	document.getElementById('doc').addEventListener("click", function () {showUrl(doc_link, false);}, false);
-	document.getElementById('bug').addEventListener("click", function () {showUrl(bug_link, false);}, false);
-	document.getElementById('opt').addEventListener("click", function () {showUrl(opt_link, false);}, false);
-	document.getElementById('gcb').addEventListener("click", function () {showUrl(gcb_link, false);}, false);	
-	document.getElementById('rssllVersion').innerHTML = chrome.runtime.getManifest().version;
-	chrome.action.setPopup({"popup": "popup.html"});
+	try {
+		window.addEventListener("contextmenu", function () {return false;}, false);
+		var links = {
+			rn1: rln_link, xmk: xmk_link, rn2: rln_link, rn3: rln_link,
+			faq: faq_link, doc: doc_link, bug: bug_link, opt: opt_link, gcb: gcb_link
+		};
+		Object.keys(links).forEach(function(id) {
+			var el = document.getElementById(id);
+			if (el) {
+				el.addEventListener("click", function () {showUrl(links[id], false);}, false);
+			}
+		});
+		var verEl = document.getElementById('rssllVersion');
+		if (verEl) {
+			verEl.textContent = chrome.runtime.getManifest().version;
+		}
+		// MV3: chrome.action 在普通扩展页面中不应直接调用，交给 service worker
+		chrome.runtime.sendMessage({type: 'rssll_ui', cmd: 'resetPopup'}, function () {
+			void chrome.runtime.lastError;
+		});
+	} catch (e) {
+		console.error("updated.js init failed:", e);
+	}
 }
 function showUrl(url, focus, reuse, callback) {
 	chrome.runtime.sendMessage({type: 'rssll_call', fn: 'openInTab', args: [url, false, true, false]});

@@ -29,30 +29,7 @@
 
 var feedDelayTime = 0;
 
-/*
- * SHA-256 hash utility for feed content change detection.
- * Replaces storing full feed text in memory with a fixed-size hash.
- */
-async function sha256(text) {
-	const encoder = new TextEncoder();
-	const data = encoder.encode(text);
-	const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-	const hashArray = Array.from(new Uint8Array(hashBuffer));
-	return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-/* Sync version for contexts where async is not available (fallback) */
-function sha256Sync(text) {
-	// Simple string hash for change detection (not cryptographic)
-	// Used only when crypto.subtle is unavailable
-	let hash = 0;
-	for (let i = 0; i < text.length; i++) {
-		const char = text.charCodeAt(i);
-		hash = ((hash << 5) - hash) + char;
-		hash = hash & hash; // Convert to 32bit integer
-	}
-	return 'sync_' + Math.abs(hash).toString(16) + '_' + text.length;
-}
+/* sha256Sync lives in utilities.js */
 
 
 function handleFeedUpdateResponse(id, data, feed) {
@@ -61,6 +38,9 @@ function handleFeedUpdateResponse(id, data, feed) {
 
 function handleFeedUpdateError(id, error, data, feed) {
 	feed.setError(error);
+	// 传输层整体失败：撤销代理偏好，下一轮重新从直连试起
+	feed.preferProxy = false;
+	feed._proxyLoads = 0;
 	feed.endUpdate(false);
 }
 
@@ -98,6 +78,10 @@ function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.ttl = 0;
 	this.expire = 0;
 	this.maxItems = maxEnts;
+	// 代理偏好：直连反复失败后置真，下一轮直接走代理，避免每轮白等一次直连超时
+	this.preferProxy = false;
+	this._proxyLoads = 0;
+	this._failCount = 0;
 	this._init();
 }
 
@@ -120,6 +104,8 @@ Feed.prototype.setDefaultTtl = function(ttl) {
 		console.error("Feed.setDefaultTtl ttl invalid: " + ttl);
 		return
 	}
+	// setExpireTimeTTL 读取的是 this.defaultTtl，两处都必须更新，否则改设置后不生效
+	this.defaultTtl = myTTL;
 	this.data.defaultTtl = myTTL;
 	this.setExpireTime();
 }
@@ -134,8 +120,8 @@ Feed.prototype.setRefreshTime = function(time) {
 		time = myTime;
 		if (time < 1) {
 			time = 1;
-		} else if (time > 60) {
-			time = 60;
+		} else if (time > 1440) {
+			time = 1440;
 		}
 	}
 	this.refreshTime = time;
@@ -226,16 +212,29 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 
 	if (this.updating) {
 		console.warn("Feed " + this.name + ": Rejecting load request - already loading");
+		// 弹窗副本在发起时会乐观地把 updating 置为 true，而这里可能直接拒绝。
+		// 若不回推一次快照，弹窗里的 "N 个源读取中" 计数将永远无法归零。
+		if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
+			pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(this), isUpdated: false});
+		}
 		return;
 	}
 
 	this.updating = true;
+	this._loadStartedAt = Date.now();
 
 	if (this.networkTimeout > 0) {
 		dfltTimeout = this.networkTimeout;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout };
+	// 代理优先：每 10 次强制试一次直连，网络恢复后能自动回到直连
+	var usePreferProxy = !!this.preferProxy;
+	if (usePreferProxy) {
+		this._proxyLoads = (this._proxyLoads || 0) + 1;
+		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
+	}
+
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy };
 
 	if (!window.rssllWebWorker) {
 		localRunRequest("update_feed", request, this);
@@ -244,17 +243,34 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 	}
 }
 
+//
+// 记录代理偏好：代理成功则记住；直连成功即撤销（说明已能直连）
+Feed.prototype._trackProxyPreference = function(data) {
+	if (data.usedProxy) {
+		this.preferProxy = true;
+	} else if (this.preferProxy) {
+		this.preferProxy = false;
+		this._proxyLoads = 0;
+	}
+}
+
 Feed.prototype.handleUpdate = function(data) {
 	if (data.error) {
 		this.setError(data.error);
+		// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
+		// 避免代理本身故障时该订阅永久无法恢复
+		this.preferProxy = false;
+		this._proxyLoads = 0;
 		this.endUpdate(false);
 	} else if (!data.changed) {
 		this.setError(undefined);
+		this._trackProxyPreference(data);
 		if (data.metadataChanged) {
 			this.applyMetadata(data);
 		}
 		this.endUpdate(false);
 	} else {
+		this._trackProxyPreference(data);
 		this.populate(data);
 		this.endUpdate(true);
 	}
@@ -265,11 +281,23 @@ Feed.prototype.endUpdate = function(changed) {
 	//console.warn("Feed " + this.name + ": running endUpdate");
 
 	this.updating = false;
+	this.updated = new Date();
+	this.setExpireTime();
+
+	// 失败后的重试节奏与正常刷新解耦：
+	// 60s 起，按失败次数翻倍，上限为正常刷新间隔；成功即清零。
+	if (this.error) {
+		this._failCount = (this._failCount || 0) + 1;
+		var normalDelay = this.expire.getTime() - this.updated.getTime();
+		var retryDelay = Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
+		this.expire = new Date(this.updated.getTime() + retryDelay);
+	} else {
+		this._failCount = 0;
+	}
+
 	if (this.updateCallback) {
 		this._fireCallback(this.updateCallback, changed);
 	}
-	this.updated = new Date();
-	this.setExpireTime();
 }
 
 Feed.prototype.setError = function(errorMsg) {
@@ -304,6 +332,9 @@ Feed.prototype.populate = function(data) {
 				imfeed.image.src = im.src;
 			}
 			imfeed.imageSrc = im.src;
+			if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
+				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(imfeed), isUpdated: false});
+			}
 		}
 	}
 

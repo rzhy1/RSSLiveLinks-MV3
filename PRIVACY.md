@@ -32,9 +32,10 @@ parties, not to the developer:
 1. **Feed downloads** — it requests the feed URLs you subscribed to, directly
    from those sites.
 2. **CORS proxy fallback** — if a feed cannot be fetched directly because of the
-   browser's cross-origin restrictions, the request is retried through one of
-   several public CORS proxy services. In that case the feed URL is disclosed to
-   that proxy service.
+   browser's cross-origin restrictions, the request may be retried through a
+   public CORS proxy service (`api.allorigins.win`). In that case the feed URL is
+   disclosed to that proxy service. This fallback can be disabled in the options
+   page ("Allow third-party CORS proxies").
 3. **Favicons** — feed icons are loaded from Google's favicon service
    (`https://www.google.com/s2/favicons?domain=...`), which discloses the feed's
    domain name to Google.

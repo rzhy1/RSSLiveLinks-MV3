@@ -44,6 +44,8 @@ elements = [
 	{"element": "defaultTimeoutLabel", "attr": "innerHTML", "msg": "opt_defaultTimeoutLabel"},
 	{"element": "defaultTtlHelp", "attr": "title", "msg": "opt_defaultTtlHelp"},
 	{"element": "defaultTtlLabel", "attr": "innerHTML", "msg": "opt_defaultTtlLabel"},
+	{"element": "allowThirdPartyProxyLabel", "attr": "innerHTML", "msg": "opt_allowThirdPartyProxyLabel"},
+	{"element": "allowThirdPartyProxyHelp", "attr": "title", "msg": "opt_allowThirdPartyProxyHelp"},
 	{"element": "deleteButton", "attr": "innerHTML", "msg": "opt_deleteButton"},
 	{"element": "deleteGButton", "attr": "innerHTML", "msg": "opt_deleteButton"},
 	{"element": "displayOptionsTab", "attr": "innerHTML", "msg": "opt_displayOptionsHeader"},

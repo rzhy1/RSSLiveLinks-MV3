@@ -442,17 +442,23 @@ var contextMenus = {};
 function reportCtxError() {
 	var rte = chrome.runtime.lastError;
 	if (rte) {
-		logMsg("Menu item creation error: " + rte.message);
+		if (typeof logMsg === 'function') {
+			logMsg("Menu item creation error: " + rte.message);
+		} else {
+			console.warn("Menu item creation error: " + rte.message);
+		}
 	}
 }
 
 function initContextMenus() {
-
+	// MV3: offscreen 文档中 chrome.contextMenus 不存在，仅在 service worker 中可用
+	if (!chrome.contextMenus) return;
+	contextMenus = {};
 	var myMenuDefs = getMenuDefs();
 
 	for (var ctxTypeName in myMenuDefs) {
 		var ctxType = myMenuDefs[ctxTypeName];
-		for (ctxItemName in ctxType) {
+		for (var ctxItemName in ctxType) {
 			createCtxMenuItem(ctxTypeName, ctxItemName, ctxType[ctxItemName]);
 		}
 	}
@@ -472,16 +478,18 @@ function createCtxMenuItem(ctxItemIdPrefix, ctxItemId, ctxItem, parentId) {
 
 	if (ctxItem.group) {
 		var groupName = ctxItem.group;
-		if( !window[groupName]) {
-			window[groupName] = [];
+		if (typeof self !== 'undefined') {
+			if (!self[groupName]) {
+				self[groupName] = [];
+			}
+			self[groupName].push(fullId);
 		}
-		window[groupName].push(fullId);
 	}
 
 	var subItems = ctxItem.subItems;
 	if (subItems) {
-		for (ctxItemName in subItems) {
-			createCtxMenuItem(fullId, ctxItemName, subItems[ctxItemName], fullId);
+		for (var subItemName in subItems) {
+			createCtxMenuItem(fullId, subItemName, subItems[subItemName], fullId);
 		}
 	}
 }

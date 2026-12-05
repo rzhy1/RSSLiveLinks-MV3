@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "Mark all items as read and close the feed\n(ctrl-click to keep open)"
    },
+   "feeds_loading_progress": {
+      "message": "Loading $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "$number$ feeds loading...",
@@ -356,6 +365,9 @@
    },
    "opt_feedCancelButton": {
       "message": "Cancel"
+   },
+   "opt_feedFontsHeader": {
+      "message": "Feed title options"
    },
    "opt_feedFontsHelp": {
       "message": "The font family and size for feed titles, and font characteristics to use for each seen-state"
@@ -774,5 +786,11 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "Allow third-party CORS proxies"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "If a direct request fails, the feed URL is sent to the public proxy api.allorigins.win. Disable to never use a proxy (direct connections only)."
    }
 }

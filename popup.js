@@ -17,9 +17,14 @@ function setStaticEventListeners() {
 	refresh.addEventListener("click", reloadAllFeeds, false);
 	open_options.addEventListener("click", function () {bgBridge.send('openExtensionPage', ['options.html']);}, false);
 	close_popup.addEventListener("click", function () {window.close()}, false);
-	help.addEventListener("click", function () { bgBridge.send('openExtensionPage', ['updated.html']); }, false);
+	help.addEventListener("click", function (evt) {
+		if (evt) evt.preventDefault();
+		bgBridge.send('openExtensionPage', ['updated.html']);
+	}, false);
 	initContextMenuProcessors();
-	chrome.contextMenus.onClicked.addListener(contextMenuClicked);
+	if (chrome.contextMenus && chrome.contextMenus.onClicked) {
+		chrome.contextMenus.onClicked.addListener(contextMenuClicked);
+	}
 }
 
 var tabFeedsByURL;
@@ -34,6 +39,8 @@ var options;
 var lastOpenedFeed = null;
 var unseenCount = 0;
 var loadingCount = 0;
+var loadingTotal = 0;      // 本轮刷新的总数，用于显示 "已更新 x/总数"
+var loadingActive = false; // 是否处于一轮刷新中
 var feedDataDivs = {};
 var feedPositions = {};
 var groupPositions = {};
@@ -297,10 +304,6 @@ function getContentDetails(feedObject, dataDiv) {
     content.appendChild(fragment);
 	return content;
 }
-
-// ... the rest of the file remains unchanged as it's mostly logic
-// I am pasting the rest of the functions from your original file for completeness
-// and ensuring they are unmodified, except for loop caching where applicable.
 
 function countUnseen() {
 	unseenCount = 0;
@@ -746,41 +749,8 @@ function addTabFeed(event) {
 	}
 }
 
-function getContentDetails(feedObject, dataDiv) {
-	var content = document.createElement('div');
-	content.className = feedDataClass;
-	var itemsArray = feedObject.getItems();
-	sortFeedItems(feedObject, itemsArray, options.sortItems);
-	feedItems[feedObject.popupIdx] = itemsArray;
-
-	var error = feedObject.error;
-	dataDiv.errorMsg = error;
-	if (error) {
-		var item = document.createElement("div");
-		item.className = "error_item";
-		item.title = error;
-		item.textContent = error;
-		content.appendChild(item);
-	}
-
-	var unseenDivs = [];
-	var divs = [];
-
-	len = itemsArray.length;
-	for (var i = 0; i<len; ++i) {
-		createItemDiv(itemsArray[i], feedObject, i, unseenDivs, divs, dataDiv);
-	}
-	
-	if (unseenDivs.length > 0) {
-		divs = unseenDivs.concat(divs);
-	}
-
-	len = divs.length;
-	for (var i = 0; i < len; ++i) {
-		content.appendChild(divs[i])
-	}
-	return content;
-}
+// 注意：getContentDetails 仅保留上方使用 DocumentFragment 的实现。
+// 早期版本在本位置重复定义过一次同名函数（会覆盖上方实现并泄漏全局 len），已移除。
 
 function createItemDiv(item, feedObject, i_idx, unseenDivs, divs, dataDiv) {
 	var f_idx = feedObject.popupIdx;
@@ -837,7 +807,7 @@ function getItemTitle(item) {
 function createItemTooltip(item, itemText) {
 
 	if (itemText.tooltip == undefined) {
-		var toolTip = trim11(item.title);
+		var toolTip = trim11(item.title || "");
 		//var toolTip = "";
 		if (item.pubDate) {
 			//toolTip += '<br>' + chrome.i18n.getMessage("item_pubdate_tag") + ': ' + item.pubDate.toLocaleString();
@@ -1175,6 +1145,8 @@ function moreStories(evt) {
 
 function reloadAllFeeds() {
     console.log("Manual refresh triggered. Resetting all feed 'updating' states.");
+    loadingActive = false;
+    loadingTotal = 0;
 
     var len = feeds.length;
     for (var i = 0; i < len; ++i) {
@@ -1192,6 +1164,8 @@ function reloadAllFeeds() {
 }
 
 function reloadGroup(group) {
+	loadingActive = false;
+	loadingTotal = 0;
 	for (i in group.feeds) {
 		internalUpdateFeed(group.feeds[i]);
 	}
@@ -1216,10 +1190,20 @@ function reloadFeed(feed) {
 function setLoadingMsg() {
 	countUpdating();
 	if (loadingCount > 0) {
-		setMsg((loadingCount == 1 ? chrome.i18n.getMessage("one_feed_loading") :  chrome.i18n.getMessage("multiple_feeds_loading", [""+loadingCount])));
+		if (!loadingActive) {
+			loadingActive = true;
+			loadingTotal = loadingCount;
+		}
+		if (loadingTotal < loadingCount) {
+			loadingTotal = loadingCount;
+		}
+		var done = Math.max(0, loadingTotal - loadingCount);
+		setMsg(chrome.i18n.getMessage("feeds_loading_progress", [done + "/" + loadingTotal]));
 	} else {
 		clearMsg();
 		loadingCount = 0;
+		loadingActive = false;
+		loadingTotal = 0;
 	}
 }
 
@@ -1390,7 +1374,7 @@ function allFeedsRead(evt) {
 	} else {
 		openAllUnseen();
 	}
-	if (checkClose && (event.ctrlKey ^ options.singleItem) > 0) {
+	if (checkClose && (evt.ctrlKey ^ options.singleItem) > 0) {
 		window.close();
 	}
 	evt.returnValue = false;
@@ -1535,7 +1519,10 @@ function keyDownHandler(evt) {
 function showTooltip(item) {
 	closeTooltip();
 	var target = item.getElementsByClassName("itemTitleText")[0];
-	createItemTooltip({target: target, currentTarget: target, clientX: target.offsetLeft, clientY: target.offsetTop + (target.offsetHeight / 2)});
+	if (!target) return;
+	var feedItem = (target.parentNode && getItem) ? getItem(target.parentNode.itemIdxs) : undefined;
+	if (!feedItem) return;
+	createItemTooltip(feedItem, target);
 }
 
 function changeCurrent(dataDiv, direction, item, scroll) {
@@ -1687,11 +1674,11 @@ function ctx_openAboutPage(info) {
 }
 
 function ctx_openAllUnread(info) {
-	openAllUnseen();
+	openAllUnread();
 }
 
 function ctx_openAllUnseen(info) {
-	openAllUnread();
+	openAllUnseen();
 }
 
 function ctx_markAllRead(info) {

@@ -51,12 +51,14 @@ function runUpdate(id, data) {
 		stats: feed.stats,
 		faviconURL: feed.faviconURL
 	};
-	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout);
+	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy);
 };
 
 function endUpdate (data, changed) {
 	var response = data.response;
 	response.changed = changed;
+	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
+	response.usedProxy = !!data.usedProxy;
 	if (data.testing) {
 		var feed = data.testing.feed;
 		feed.handleUpdate(response);
@@ -85,7 +87,11 @@ function handleResponse(data, doc, txt) {
 				throw new Error("Server returned HTML error page: " + errDesc);
 			}
 
-			const cleanedTxt = cleaned.replace(/&(?!lt;|gt;|amp;|apos;|quot;|#\d+;|#x[\da-f]+;)/gi, '&amp;')
+			// 只转义 CDATA 之外的裸 &，避免破坏 <![CDATA[...]]> 内的 URL 参数与原文
+			const cleanedTxt = cleaned.replace(
+				/<!\[CDATA\[[\s\S]*?\]\]>|&(?!lt;|gt;|amp;|apos;|quot;|#\d+;|#x[\da-f]+;)/gi,
+				m => (m.charCodeAt(0) === 60 ? m : '&amp;')
+			);
 			const parser = new DOMParser();
 			doc = parser.parseFromString(cleanedTxt, "application/xml");
 			const parserError = doc.getElementsByTagName("parsererror");
@@ -128,23 +134,56 @@ function hasContentChanged(data, txt, txtHash) {
     return true;
 }
 
+// 按 localName 优先级查找直接子元素（兼容 content:encoded / dc:date 等带命名空间前缀的标签）
+function findDirectChildByLocalName(parent, localNames) {
+	if (!parent || !parent.children) return null;
+	const children = parent.children;
+	for (let p = 0; p < localNames.length; p++) {
+		const target = localNames[p];
+		for (let i = 0; i < children.length; i++) {
+			const ln = (children[i].localName || children[i].nodeName || '').toLowerCase();
+			if (ln === target) return children[i];
+		}
+	}
+	return null;
+}
+
+// 按优先级选取最佳 <link> 元素（优先 alternate + text/html，其次 alternate，其次无 rel 属性，最后兜底任意 link）
+function findBestLinkNode(parent) {
+	if (!parent || !parent.children) return null;
+	const links = [];
+	const children = parent.children;
+	for (let i = 0; i < children.length; i++) {
+		const ln = (children[i].localName || children[i].nodeName || '').toLowerCase();
+		if (ln === 'link') links.push(children[i]);
+	}
+	if (links.length === 0) return null;
+	return links.find(l => l.getAttribute('rel') === 'alternate' && l.getAttribute('type') === 'text/html')
+		|| links.find(l => l.getAttribute('rel') === 'alternate')
+		|| links.find(l => !l.getAttribute('rel'))
+		|| links[0];
+}
+
 function populateFromXML (data, doc, txt, txtHash) {
 	if (!hasContentChanged(data, txt, txtHash)) return false;
-    var responseFeed = data.response.feed;
-	var dateString = (doc.querySelector("channel > lastBuildDate, feed > updated, channel > pubDate"))?.textContent || '';
+	var responseFeed = data.response.feed;
+	var feedRoot = doc.querySelector("channel") || doc.querySelector("feed") || doc.documentElement;
+	var dateNode = findDirectChildByLocalName(feedRoot, ['lastbuilddate', 'updated', 'pubdate', 'date']);
+	var dateString = dateNode ? dateNode.textContent : '';
 	responseFeed.pubDate = dateString ? createDate(dateString) : new Date();
-	var linkNode = doc.querySelector("channel > link, feed > link[rel='alternate']");
-    responseFeed.moreStories = (linkNode ? (linkNode.getAttribute('href') || getInner(linkNode, null)) : null) || getRootURL(data.url);
-	var titleNode = doc.querySelector("channel > title, feed > title");
-    if(titleNode) responseFeed.feedTitle = trim11(getInner(titleNode,"Unknown Feed"));
+	var linkNode = findBestLinkNode(feedRoot);
+	responseFeed.moreStories = (linkNode ? (linkNode.getAttribute('href') || getInner(linkNode, null)) : null) || getRootURL(data.url);
+	var titleNode = findDirectChildByLocalName(feedRoot, ['title']);
+	if (titleNode) responseFeed.feedTitle = trim11(getInner(titleNode, "Unknown Feed"));
 	var myFavIconURL = data.feed.faviconURL;
 	if (!myFavIconURL && responseFeed.moreStories) myFavIconURL = getRootURL(responseFeed.moreStories) + "/favicon.ico";
 	if (myFavIconURL) responseFeed.faviconURL = myFavIconURL;
-	var ttlContent = doc.querySelector("channel > ttl")?.textContent || "0";
+	var ttlNode = findDirectChildByLocalName(feedRoot, ['ttl']);
+	var ttlContent = ttlNode ? ttlNode.textContent : "0";
 	responseFeed.ttl = parseInt(ttlContent, 10) || 0;
 	var items = doc.querySelectorAll('item, entry');
 	var newItems = Array.from(items).map(itemXML => getFeedItemFromXML(itemXML, data));
-    return processItems(data, newItems);
+	return processItems(data, newItems);
 }
 
 function populateFromJSON(data, jsonData, txt, txtHash) {
@@ -171,22 +210,29 @@ function getInner(parnt, dflt) {
 
 function getFeedItemFromXML(itemXML, data) {
 	var newItem = {};
-	newItem.description = itemXML.querySelector('description, content')?.textContent || '';
-	newItem.title = trim11(itemXML.querySelector('title')?.textContent || "Unknown title") || undefined;
-	var linkNode = itemXML.querySelector("link[rel='alternate'][type='text/html']") || itemXML.querySelector('link');
+	var descNode = findDirectChildByLocalName(itemXML, ['description', 'content', 'summary', 'encoded']);
+	newItem.description = descNode ? descNode.textContent : '';
+	var titleNode = findDirectChildByLocalName(itemXML, ['title']);
+	newItem.title = trim11((titleNode ? titleNode.textContent : '') || "Unknown title") || undefined;
+	var linkNode = findBestLinkNode(itemXML);
 	var itemUrlString = linkNode ? (linkNode.getAttribute("href") || getInner(linkNode, '')) : '';
 	itemUrlString = trim11(itemUrlString);
 	if (itemUrlString) {
-	   	try { newItem.url = new URL(itemUrlString, data.feed.baseURL).href; }
-        catch(e) { newItem.url = itemUrlString; }
+		try { newItem.url = new URL(itemUrlString, data.url || data.feed.baseURL).href; }
+		catch(e) { newItem.url = itemUrlString; }
 	} else {
 		newItem.url = undefined;
-    }
-	var pubDateContent = itemXML.querySelector('pubDate, updated')?.textContent;
-	newItem.pubDate = pubDateContent ? createDate(pubDateContent) : new Date();
-	let guidStr = trim11(itemXML.querySelector('guid, id')?.textContent || '');
+	}
+	// date/issued/modified/published 覆盖 RSS 1.0 的 dc:date 与 Atom 的 issued/modified/published
+	var pubDateNode = findDirectChildByLocalName(itemXML, ['pubdate', 'updated', 'date', 'issued', 'modified', 'published']);
+	var pubDateContent = pubDateNode ? pubDateNode.textContent : '';
+	// 缺失条目日期时优先沿用 Feed 级日期，而不是每轮刷新取“当前时间”
+	newItem.pubDate = pubDateContent ? createDate(pubDateContent)
+		: ((data && data.response && data.response.feed && data.response.feed.pubDate) || new Date());
+	var guidNode = findDirectChildByLocalName(itemXML, ['guid', 'id']);
+	let guidStr = trim11(guidNode ? guidNode.textContent : '');
 	if (!guidStr) guidStr = newItem.url || `gen:title|${newItem.title}`;
-    newItem.guid = guidStr;
+	newItem.guid = guidStr;
 	return newItem;	
 }
 
@@ -205,6 +251,17 @@ function getFeedItemFromJSON(itemJSON) {
 // ==================== 4. 统一的差异计算逻辑 =======================
 // ===================================================================
 
+// 内容指纹：仅在 guid 冲突时用于区分条目（FNV-1a 32 位，feedWorker 内自包含，不依赖 feed.js）
+function contentFingerprint(item) {
+	var s = (item.title || '') + '\u0001' + (item.url || '') + '\u0001' + (item.description || '');
+	var h = 2166136261;
+	for (var i = 0; i < s.length; i++) {
+		h ^= s.charCodeAt(i);
+		h = Math.imul(h, 16777619) >>> 0;
+	}
+	return h.toString(16);
+}
+
 function processItems(data, newItems) {
     var response = data.response;
 	var feed = data.feed;
@@ -216,7 +273,14 @@ function processItems(data, newItems) {
 	var additions = 0, deletions = 0, mods = 0, moves = 0;
 
 	newItems.forEach(newItem => {
-		if (!newItem.guid || newItemsByGuid[newItem.guid]) return;
+		if (!newItem.guid) return;
+		if (newItemsByGuid[newItem.guid]) {
+			// 同一批次内 guid 冲突：缺失 guid/link 的条目会共用兜底 key（如 gen:title|Unknown title）。
+			// 用内容指纹区分后保留该条目，避免整条被静默丢弃；指纹稳定，后续刷新不会重复新增。
+			var discriminatedGuid = newItem.guid + '#' + contentFingerprint(newItem);
+			if (newItemsByGuid[discriminatedGuid]) return;
+			newItem.guid = discriminatedGuid;
+		}
 		var oldItem = feed.itemsByGuid[newItem.guid];
 		if (oldItem) {
 			if (oldItem.title != newItem.title || oldItem.url != newItem.url || oldItem.description != newItem.description) {

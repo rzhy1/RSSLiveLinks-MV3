@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "标记所有信息为已读并关闭源页面\n(ctrl+单击以保留源页面)"
    },
+   "feeds_loading_progress": {
+      "message": "读取中 $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "$number$ 个源读取中...",
@@ -756,5 +765,32 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_badOPML": {
+      "message": "OPML 数据无效"
+   },
+   "opt_fixPopupClosesBugHelp": {
+      "message": "用于规避“每次点条目弹窗就关闭”的问题：把打开标签页的动作延迟到你主动关闭弹窗时执行。"
+   },
+   "opt_fixPopupClosesBugLabel": {
+      "message": "修复“每次点击都关闭弹窗”"
+   },
+   "opt_getOPML": {
+      "message": "获取 OPML 用于导出"
+   },
+   "opt_popupDensityHelp": {
+      "message": "设置弹窗中条目行的密度"
+   },
+   "opt_popupDensityLabel": {
+      "message": "弹窗密度"
+   },
+   "opt_setOPML": {
+      "message": "导入 OPML"
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "允许第三方 CORS 代理"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "直连失败时会把订阅地址发送给公共代理 api.allorigins.win。关闭后不再使用任何代理，只走直连。"
    }
 }

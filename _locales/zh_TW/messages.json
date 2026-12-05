@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "標記所有資訊為已讀並關閉源頁面\n(ctrl+按一下以保留源頁面)"
    },
+   "feeds_loading_progress": {
+      "message": "讀取中 $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "$number$ 個源讀取中...",
@@ -672,5 +681,95 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_advancedOptionsHeader": {
+      "message": "進階選項"
+   },
+   "opt_advancedOptionsHelp": {
+      "message": "這些選項建議保持原狀，若要調整請自行承擔風險。"
+   },
+   "opt_autoopenNewHelp": {
+      "message": "有新條目時自動開啟。注意：僅建議用於更新不頻繁的訂閱源！"
+   },
+   "opt_autoopenNewLabel": {
+      "message": "自動開啟新條目"
+   },
+   "opt_badOPML": {
+      "message": "OPML 資料無效"
+   },
+   "opt_feedSortItemsHelp": {
+      "message": "用於排序此訂閱源條目的準則"
+   },
+   "opt_feedSortItemsLabel": {
+      "message": "條目排序準則"
+   },
+   "opt_fixPopupClosesBugHelp": {
+      "message": "用於規避「每次點條目彈窗就關閉」的問題：把開啟分頁的動作延後到你主動關閉彈窗時執行。"
+   },
+   "opt_fixPopupClosesBugLabel": {
+      "message": "修正「每次點擊都關閉彈窗」"
+   },
+   "opt_fontOptionsHeader": {
+      "message": "字型選項"
+   },
+   "opt_getConfigHelp": {
+      "message": "點擊或拖曳，將設定匯出為檔案"
+   },
+   "opt_getOPML": {
+      "message": "取得 OPML 用於匯出"
+   },
+   "opt_getOPMLHelp": {
+      "message": "點擊或拖曳，將訂閱匯出為 OPML 檔案"
+   },
+   "opt_importConfig": {
+      "message": "匯入設定或 OPML"
+   },
+   "opt_importConfigHelp": {
+      "message": "點擊或拖曳檔案，以匯入設定或 OPML 檔"
+   },
+   "opt_optionsHeader": {
+      "message": "選項"
+   },
+   "opt_otherOptionsHeader": {
+      "message": "其他選項"
+   },
+   "opt_popupBehaviourHeader": {
+      "message": "彈出視窗行為"
+   },
+   "opt_popupContentHeader": {
+      "message": "彈出視窗內容"
+   },
+   "opt_popupDensityHelp": {
+      "message": "設定彈出視窗中條目列的密度"
+   },
+   "opt_popupDensityLabel": {
+      "message": "彈出視窗密度"
+   },
+   "opt_popupDimsHeader": {
+      "message": "彈出視窗尺寸"
+   },
+   "opt_setOPML": {
+      "message": "匯入 OPML"
+   },
+   "opt_sortItemsHelp": {
+      "message": "排序訂閱條目的預設準則"
+   },
+   "opt_sortItemsLabel": {
+      "message": "預設條目排序準則"
+   },
+   "opt_subsAndGroupsHeader": {
+      "message": "訂閱與群組"
+   },
+   "opt_useWebWorkerHelp": {
+      "message": "在背景執行緒執行更新。這可能改善彈出視窗的反應速度（尤其是超過約 30 個訂閱時），但會讓 RSS Live Links 的記憶體用量增加約三倍。"
+   },
+   "opt_useWebWorkerLabel": {
+      "message": "在背景執行緒執行更新（需重新啟動）"
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "允許第三方 CORS Proxy"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "直連失敗時會把訂閱位址傳送給公共 Proxy api.allorigins.win。關閉後不再使用任何 Proxy，只走直連。"
    }
 }

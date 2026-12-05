@@ -27,9 +27,19 @@
  * creating and keeping alive.
  */
 
+importScripts('context.js');
+
 const OFFSCREEN_DOCUMENT_URL = 'background.html';
 
 let creatingOffscreenDocument = null;
+
+function registerContextMenus() {
+	if (!chrome.contextMenus) return;
+	chrome.contextMenus.removeAll(function() {
+		void chrome.runtime.lastError;
+		initContextMenus();
+	});
+}
 
 async function hasOffscreenDocument() {
 	if (chrome.offscreen.hasDocument) {
@@ -66,19 +76,39 @@ async function ensureOffscreenDocument() {
 	}
 }
 
+function setupAlarms() {
+	if (!chrome.alarms) return;
+	chrome.alarms.get('rssll_update', function(alarm) {
+		void chrome.runtime.lastError;
+		if (!alarm) {
+			chrome.alarms.create('rssll_update', { periodInMinutes: 1 });
+		}
+	});
+}
+
 chrome.runtime.onStartup.addListener(() => {
 	ensureOffscreenDocument();
-	reinjectContentScript();
+	registerContextMenus();
+	setupAlarms();
 });
 chrome.runtime.onInstalled.addListener(() => {
-	ensureOffscreenDocument();
-	reinjectContentScript();
+	ensureOffscreenDocument().then(reinjectContentScript);
+	registerContextMenus();
+	setupAlarms();
 });
 
+if (chrome.alarms && chrome.alarms.onAlarm) {
+	chrome.alarms.onAlarm.addListener(function(alarm) {
+		if (alarm && alarm.name === 'rssll_update') {
+			sendToOffscreen({type: 'rssll_alarm'});
+		}
+	});
+}
+
 // The service worker is evaluated on every wake - make sure the offscreen
-// document exists whenever the worker runs. Also re-inject findrss.js into
-// existing tabs (MV3 content_scripts are NOT re-injected after extension reload).
-ensureOffscreenDocument().then(reinjectContentScript);
+// document exists whenever the worker runs.
+ensureOffscreenDocument();
+setupAlarms();
 
 /**
  * Re-inject findrss.js into all http/https tabs.
@@ -113,6 +143,15 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
 		applyActionUpdate(request);
 	} else if (request && request.type === 'rssll_ui') {
 		return handleUiCommand(request, sendResponse);
+	} else if (request && request.type === 'rssll_bookmarks') {
+		return handleBookmarkCommand(request, sendResponse);
+	} else if (request && request.type === 'rssll_ensure_offscreen') {
+		ensureOffscreenDocument().then(function() {
+			sendResponse({ok: true});
+		}).catch(function(err) {
+			sendResponse({ok: false, error: String(err)});
+		});
+		return true;
 	}
 	return false;
 });
@@ -187,10 +226,15 @@ function handleUiCommand(request, sendResponse) {
 			if (i < views.length) {
 				chrome.tabs.update(views[i].id, {active: request.focus}, done);
 			} else {
-				chrome.tabs.create({url: request.url, active: request.focus, index: 5000}, done);
+				chrome.tabs.create({url: request.url, active: request.focus}, done);
 			}
 		});
 		return true; // respond asynchronously
+	}
+	if (request.cmd === 'resetPopup') {
+		// 欢迎页/升级页读取完版本信息后，把工具栏按钮恢复为弹出窗口
+		chrome.action.setPopup({popup: 'popup.html'});
+		return false;
 	}
 	if (request.cmd === 'activateTab') {
 		chrome.tabs.update(request.tabId, {active: true}, function() {
@@ -207,7 +251,7 @@ function handleUiCommand(request, sendResponse) {
 	}
 	if (request.cmd === 'executeScript') {
 		chrome.scripting.executeScript({
-			target: {tabId: request.tabId, allFrames: true},
+			target: {tabId: request.tabId, allFrames: false},
 			files: ["findrss.js"]
 		}, function() {
 			void chrome.runtime.lastError;
@@ -218,24 +262,74 @@ function handleUiCommand(request, sendResponse) {
 }
 
 /*
- * MV3: tab lifecycle events are received here and forwarded to the offscreen
- * document, which owns the feed-detection logic (tabFeeds bookkeeping).
+ * MV3: the offscreen document cannot access chrome.bookmarks directly -
+ * proxy bookmark operations here.
+ */
+function handleBookmarkCommand(request, sendResponse) {
+	var method = request.method;
+	var args = request.args || [];
+	var fn = chrome.bookmarks && chrome.bookmarks[method];
+	if (typeof fn !== 'function') {
+		sendResponse({error: 'Unknown bookmarks method: ' + method});
+		return false;
+	}
+	try {
+		fn.apply(chrome.bookmarks, args.concat([function(result) {
+			var err = chrome.runtime.lastError;
+			sendResponse({
+				result: result,
+				error: err ? err.message : null
+			});
+		}]));
+		return true;
+	} catch (e) {
+		sendResponse({error: e.message || String(e)});
+		return false;
+	}
+}
+
+/*
+ * MV3: forward event to offscreen after ensuring it exists (handles cold wakes).
+ */
+async function sendToOffscreen(msg) {
+	try {
+		await ensureOffscreenDocument();
+		await chrome.runtime.sendMessage(msg);
+	} catch (e) {
+		/* offscreen document not ready or no listener */
+	}
+}
+
+/*
+ * MV3: tab and bookmark lifecycle events are received here and forwarded to the
+ * offscreen document, which owns tabFeeds and feed-bookmark state.
  */
 chrome.tabs.onUpdated.addListener(function(tabId, info, tab) {
 	if (info.status === 'complete') {
-		chrome.runtime.sendMessage({
+		sendToOffscreen({
 			type: 'rssll_tab_event',
 			event: 'updated',
 			tabId: tabId,
 			tab: {id: tabId, url: tab ? tab.url : undefined}
-		}).catch(function() { /* offscreen document not ready */ });
+		});
 	}
 });
 
 chrome.tabs.onRemoved.addListener(function(tabId) {
-	chrome.runtime.sendMessage({
+	sendToOffscreen({
 		type: 'rssll_tab_event',
 		event: 'removed',
 		tabId: tabId
-	}).catch(function() { /* offscreen document not ready */ });
+	});
 });
+
+if (chrome.bookmarks && chrome.bookmarks.onRemoved) {
+	chrome.bookmarks.onRemoved.addListener(function(id, info) {
+		sendToOffscreen({
+			type: 'rssll_bookmark_event',
+			event: 'removed',
+			id: id,
+			info: info
+		});
+	});
+}

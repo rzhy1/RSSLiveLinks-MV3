@@ -44,7 +44,8 @@
 			body {
 				background-color: white;
 				font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
-				font-size: 75%;
+				/* 正文基准 13px，与标签、页签、控件保持一致 */
+				font-size: 13px;
 				color: #222;
 				line-height: 1.5;
 			}
@@ -94,6 +95,11 @@
 
 			input[type="range"] {
 				vertical-align: middle;
+			}
+
+			/* 下拉框默认会使用浏览器自身的 13.33px，显式对齐到 13px */
+			select {
+				font-size: 13px;
 			}
 
 			.text-numeric {
@@ -267,14 +273,12 @@
 				vertical-align: top;
 			}
 			.option.content {
-				max-width: 683px;
+				/* 140px 为左侧分组名列宽，其余全部分给选项内容，避免魔法数字与 840px 布局冲突 */
+				max-width: calc(100% - 140px);
 			}
-			.option.item:first-child, .group-content-table:first-child {
-				margin-top: 15px;
-			}
-			.option.item {
-				max-width: 600px;
-				margin-bottom: 5px;
+			/* 行距统一由 td 的上下 4px 内边距提供；margin 对 table-row 无效 */
+			.group-content-table tr:first-child > td {
+				padding-top: 10px;
 			}
 
 			.option.item.qualifier {
@@ -309,11 +313,8 @@
 			.option.label.checkbox, .option.element-label {
 				margin-left: 5px;
 				margin-right: 0;
-			}
-			
-			.option.label.checkbox {
-				position: relative;
-				top: -2px;
+				/* 统一按垂直中线对齐，不再用 top 负偏移硬调基线 */
+				vertical-align: middle;
 			}
 
 			td> .option.item.qualifier input[type="checkbox"] {
@@ -325,11 +326,15 @@
 			}
 
 			.option.item.qualifier .option.label.checkbox {
-				top: -1px;
 				margin-left: 0;
 			}
 
 			td> .option.item.qualifier .option.label.checkbox {
+				vertical-align: middle;
+			}
+
+			/* 复选框默认按基线对齐，和 vertical-align: middle 的标签会在垂直方向错开，这里统一 */
+			.option.item input[type="checkbox"] {
 				vertical-align: middle;
 			}
 
@@ -340,7 +345,11 @@
 			.option.label-cell {
 				margin-right: 0;
 				padding-left: 0;
-				padding-right: 0;
+				padding-right: 10px;
+				/* 中文标签逐字折行会挤成竖排，这里禁止换行，让列宽随内容撑开 */
+				white-space: nowrap;
+				/* 只按内容宽度占位，避免被右侧 nowrap 的值单元格挤压 */
+				width: 1%;
 			}
 
 			.option.value-cell {
@@ -348,6 +357,7 @@
 				padding-left: 0;
 				padding-right: 0;
 				white-space: nowrap;
+				width: 99%;
 			}
 
 			.option.label.range-label {
@@ -355,8 +365,8 @@
 			}
 
 			.group-content-table {
-				width: 0;
-				margin-bottom: 5;
+				width: 100%;
+				margin-bottom: 0;
 			}
 
 			/*
@@ -428,7 +438,7 @@
 				width:100%;
 			}
 
-			.scrollbox.smaller {
+			.scrollBox.smaller {
 				min-height: 100px;
 				height: 100px;
 			}
@@ -459,7 +469,7 @@
 			#statusText {
 				padding-top: 5px;
 				padding-bottom: 5px;
-				font-size: 15px;
+				font-size: 13px;
 				overflow-y: hidden;
 				text-overflow: ellipsis;
 				color: #707070;
@@ -507,7 +517,7 @@
 				<div id="link-container">
 					<a id="configExport" class="link" draggable="true" href="#"></a>
 					<a id="opmlExport"   class="link" draggable="true" href="#"></a>
-					<div class="link" id="importConfig"><span id="importConfigText"></span><span id="importConfigInput"><input type="file" id="fileImport"/><span></div>
+					<div class="link" id="importConfig"><span id="importConfigText"></span><span id="importConfigInput"><input type="file" id="fileImport"/></span></div>
 				</div>
 				<div id="save-container">
 					<div id="saveButtonHelp" class="link">
@@ -986,8 +996,13 @@
 											<option value="30">30 mins</option>
 											<option value="45">45 mins</option>
 											<option value="60">60 mins</option>
+											<option value="1440">1 day</option>
 										</select>
 									</td>
+								</tr>
+								<tr class="option item" id="allowThirdPartyProxyHelp">
+									<td class="option label-cell"><label for="allowThirdPartyProxy" id="allowThirdPartyProxyLabel" class="option label text"></label></td>
+									<td class="option value-cell"><input type="checkbox" id="allowThirdPartyProxy"></td>
 								</tr>
 							</table>
 
@@ -1017,7 +1032,7 @@
 					<tr>
 						<td class="option group-name" id="advancedOptionsHeader"></td>
 						<td class="option group-content">
-							<div class="option item" id="useWebWorkerHelp">
+							<div class="option item" id="useWebWorkerHelp" style="display:none">
 								<input type="checkbox" id="useWebWorker">
 								<label for="useWebWorker" id="useWebWorkerLabel" class="option label checkbox"></label>
 							</div>
@@ -1125,6 +1140,7 @@
 								<option value="30">30 mins</option>
 								<option value="45">45 mins</option>
 								<option value="60">60 mins</option>
+								<option value="1440">1 day</option>
 						</select>
 					</div>
 					<div class="row" id="feedNetworkTimeoutHelp">
@@ -1158,7 +1174,7 @@
 			</div>
 			<div id="importCnfDialogOverlay" class="page">
 				<h1 id="importCnfHeader"></h1>
-				<div class="content-area" id="feedModContent">
+				<div class="content-area" id="importCnfContent">
 					<div class="row">
 						<div id="importCnfMsg" class="text"></div>
 					</div>

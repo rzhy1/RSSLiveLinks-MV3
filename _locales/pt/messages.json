@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "Marcar todos os items como lidos e fechar o Feed\n(ctrl-click para manter aberto)"
    },
+   "feeds_loading_progress": {
+      "message": "Carregando $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "$number$ feeds carregando...",
@@ -340,6 +349,9 @@
    },
    "opt_feedCancelButton": {
       "message": "Cancelar"
+   },
+   "opt_feedFontsHeader": {
+      "message": "Opções do título do feed"
    },
    "opt_feedFontsHelp": {
       "message": "A fonte e o tamanho para os titulos dos Feeds, e as caracteristicas das fontes a usar para cada estado de leitura"
@@ -737,5 +749,56 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_advancedOptionsHeader": {
+      "message": "Opções avançadas"
+   },
+   "opt_advancedOptionsHelp": {
+      "message": "Opções que provavelmente deve deixar como estão, mas pode alterar por sua conta e risco."
+   },
+   "opt_autoopenNewHelp": {
+      "message": "Abrir automaticamente novos itens assim que chegarem. ATENÇÃO: use apenas em feeds com pouca frequência de atualização!"
+   },
+   "opt_autoopenNewLabel": {
+      "message": "Abrir automaticamente novos itens"
+   },
+   "opt_feedSortItemsHelp": {
+      "message": "Critério para ordenar os itens deste feed"
+   },
+   "opt_feedSortItemsLabel": {
+      "message": "Critério de ordenação dos itens"
+   },
+   "opt_fixPopupClosesBugHelp": {
+      "message": "Contorna o problema em que o pop-up fecha a cada clique em um item, atrasando a abertura das abas até você fechar o pop-up."
+   },
+   "opt_fixPopupClosesBugLabel": {
+      "message": "Corrigir pop-up fechando a cada clique"
+   },
+   "opt_itemFontsHeader": {
+      "message": "Opções de título dos itens"
+   },
+   "opt_popupDensityHelp": {
+      "message": "Define a densidade das linhas de itens no pop-up"
+   },
+   "opt_popupDensityLabel": {
+      "message": "Densidade do pop-up"
+   },
+   "opt_sortItemsHelp": {
+      "message": "Critério padrão para ordenar os itens dos feeds"
+   },
+   "opt_sortItemsLabel": {
+      "message": "Critério padrão de ordenação"
+   },
+   "opt_useWebWorkerHelp": {
+      "message": "Executa as atualizações em uma thread em segundo plano. Isso PODE melhorar a resposta do pop-up (especialmente com mais de 30 feeds), mas TRIPLICARÁ o uso de memória do RSS Live Links."
+   },
+   "opt_useWebWorkerLabel": {
+      "message": "Atualizar em segundo plano (requer reinício)"
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "Permitir proxies CORS de terceiros"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "Se o acesso direto falhar, a URL do feed é enviada ao proxy público api.allorigins.win. Desative para não usar nenhum proxy."
    }
 }

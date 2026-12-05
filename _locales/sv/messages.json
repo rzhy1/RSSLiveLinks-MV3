@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "Markera alla objekt som lästa och stäng flödet\n(ctrl-klick att lämna öppet)"
    },
+   "feeds_loading_progress": {
+      "message": "Läser in $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "$number$ flöden laddar...",
@@ -777,5 +786,11 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "Tillåt tredjeparts-CORS-proxys"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "Om direkt åtkomst misslyckas skickas flödets URL till den offentliga proxyn api.allorigins.win. Stäng av för att inte använda någon proxy."
    }
 }

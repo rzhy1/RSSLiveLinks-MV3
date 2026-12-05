@@ -203,6 +203,15 @@
       "description": "Tooltip on Mark read link",
       "message": "Marquer tous les éléments comme lus et fermer le flux\n(ctrl-clic pour le maintenir ouvert)"
    },
+   "feeds_loading_progress": {
+      "message": "Chargement $progress$",
+      "placeholders": {
+         "progress": {
+            "content": "$1",
+            "example": "12/95"
+         }
+      }
+   },
    "multiple_feeds_loading": {
       "description": "Message displayed when more than one feed is loading",
       "message": "Chargement de $number$ flux...",
@@ -735,5 +744,44 @@
             "example": "backgroundPage.manifest.version"
          }
       }
+   },
+   "opt_advancedOptionsHeader": {
+      "message": "Options avancées"
+   },
+   "opt_advancedOptionsHelp": {
+      "message": "Options à laisser de côté en principe, mais que vous pouvez modifier à vos risques et périls."
+   },
+   "opt_autoopenNewHelp": {
+      "message": "Ouvre automatiquement les nouveaux éléments dès leur arrivée. ATTENTION : n'utilisez cette option que pour des flux rarement mis à jour !"
+   },
+   "opt_autoopenNewLabel": {
+      "message": "Ouvrir automatiquement les nouveaux éléments"
+   },
+   "opt_feedSortItemsHelp": {
+      "message": "Critère de tri des éléments de ce flux"
+   },
+   "opt_feedSortItemsLabel": {
+      "message": "Critère de tri des éléments"
+   },
+   "opt_setOPML": {
+      "message": "Importer un OPML"
+   },
+   "opt_sortItemsHelp": {
+      "message": "Critère de tri par défaut des éléments des flux"
+   },
+   "opt_sortItemsLabel": {
+      "message": "Critère de tri par défaut"
+   },
+   "opt_useWebWorkerHelp": {
+      "message": "Effectue les mises à jour dans un thread d'arrière-plan. Cela PEUT améliorer la réactivité du pop-up (surtout au-delà d'une trentaine de flux) mais TRIPLERA la mémoire utilisée par RSS Live Links."
+   },
+   "opt_useWebWorkerLabel": {
+      "message": "Mises à jour en arrière-plan (redémarrage requis)"
+   },
+   "opt_allowThirdPartyProxyLabel": {
+      "message": "Autoriser les proxys CORS tiers"
+   },
+   "opt_allowThirdPartyProxyHelp": {
+      "message": "Si l'accès direct échoue, l'URL du flux est envoyée au proxy public api.allorigins.win. Désactivez pour n'utiliser aucun proxy."
    }
 }

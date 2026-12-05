@@ -24,17 +24,25 @@
 
 (function() {
     if (window.top !== window.self) return;
-    // 去重：service worker 每次唤醒都会 reinject，必须在注册任何监听器之前返回，
-    // 否则 pageshow/load 监听器会无限累积。
-    if (window.rssFinderInitialized) return;
+    // 去重：避免重复注册监听器；若 SPA 导致 URL 变化，则仅重新执行一次检测
+    if (window.rssFinderInitialized) {
+        if (typeof window.__rssllRunDetection === 'function' && window.__rssllLastUrl !== location.href) {
+            window.__rssllRunDetection();
+        }
+        return;
+    }
     window.rssFinderInitialized = true;
     
-    // 注意：不要在 load / pageshow 时重置上面的标记。
-    // 重置会让 SW 每次唤醒后的重新注入再次走完整初始化，重复注册监听器并重复检测。
-    // BFCache 恢复由文件末尾的 pageshow 监听器单独处理（只重跑检测，不重新初始化）。
-    
-    const DEBUG = true;
+    const DEBUG = false;
     const log = (...args) => DEBUG && console.log('[RSS-FINDER]', ...args);
+    const isExcludedUrl = urlStr => {
+        try {
+            const p = new URL(urlStr, location.href).pathname.toLowerCase();
+            return /(?:^|\/)sitemap[^\/]*\.xml$/.test(p) || /\/manifest\.json$/.test(p);
+        } catch (e) {
+            return false;
+        }
+    };
     
     // 发送检测结果（总是发，即使没有候选 —— 后台需要知道当前页面以便主动探测）
     const sendCandidates = links => {
@@ -83,9 +91,9 @@
     const detectFeedContent = () => {
         const url = location.href.toLowerCase();
         
-        // 明确排除 sitemap.xml
-        if (url.endsWith('/sitemap.xml')) {
-            log('Excluding sitemap.xml file');
+        // 明确排除 sitemap 等非 feed XML
+        if (isExcludedUrl(url)) {
+            log('Excluding sitemap/manifest file');
             return false;
         }
 
@@ -136,7 +144,7 @@
         // （GitHub、博客、论坛等，它们要靠 scanLinks 找 <link rel=alternate>）
         // 但上面两层已经检查了 DOM 和 body 文本，这里不会误伤
         // ============================================================
-        const contentType = document.contentType;
+        const contentType = (document.contentType || '').toLowerCase();
         if (contentType.includes('text/html')) {
             return false;
         }
@@ -226,9 +234,8 @@
             try {
                 const url = new URL(href, location.href).href;
                 
-                // 仅排除以sitemap.xml结尾的链接
-                if (url.endsWith('/sitemap.xml')) {
-                    log('Excluding sitemap.xml link');
+                if (isExcludedUrl(url)) {
+                    log('Excluding sitemap/manifest link');
                     return;
                 }
                 
@@ -248,9 +255,8 @@
                 try {
                     const url = new URL(href, location.href).href;
                     
-                    // 仅排除以sitemap.xml结尾的链接
-                    if (url.endsWith('/sitemap.xml')) {
-                        log('Excluding sitemap.xml meta link');
+                    if (isExcludedUrl(url)) {
+                        log('Excluding sitemap/manifest meta link');
                         return;
                     }
                     
@@ -279,30 +285,35 @@
                 const anchors = zone.querySelectorAll('a[href]');
                 anchors.forEach(anchor => {
                     const href = anchor.getAttribute('href')?.trim();
-                    if (!href || href.startsWith('javascript:')) return;
-                    
-                    // 明确非 feed 的文件扩展名 → 直接跳过
-                    if (notFeedExtPattern.test(href)) return;
-                    
-                    const linkText = (anchor.textContent || '').trim();
-                    const hasKeyword = feedKeywordPattern.test(linkText);
-
-                    // URL 后缀匹配 → 直接接受（最可靠）
-                    // URL 路径匹配 → 必须同时有文本关键词（防误匹配）
-                    const pathMatch = feedPathPattern.test(href);
-                    const urlLooksLikeFeed = feedUrlPattern.test(href) || (pathMatch && hasKeyword);
-                    if (!urlLooksLikeFeed) return;
+                    if (!href || href.startsWith('javascript:') || href.startsWith('#')) return;
                     
                     try {
-                        const url = new URL(href, location.href).href;
-                        
-                        // 排除 sitemap.xml
-                        if (url.endsWith('/sitemap.xml')) {
-                            log('Excluding sitemap.xml anchor link');
+                        const urlObj = new URL(href, location.href);
+                        if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return;
+                        const url = urlObj.href;
+                        const pathForMatch = urlObj.pathname;
+
+                        // 明确非 feed 的文件扩展名 → 直接跳过
+                        if (notFeedExtPattern.test(pathForMatch)) return;
+
+                        const linkText = (anchor.textContent || '').trim();
+                        const hasKeyword = feedKeywordPattern.test(linkText);
+
+                        // URL 后缀匹配 → 直接接受（最可靠）
+                        // URL 路径匹配 → 必须同时有文本关键词（防误匹配）
+                        const pathMatch = feedPathPattern.test(pathForMatch);
+                        const urlLooksLikeFeed = feedUrlPattern.test(pathForMatch) || (pathMatch && hasKeyword);
+                        if (!urlLooksLikeFeed) return;
+
+                        // 排除 sitemap / manifest
+                        if (isExcludedUrl(url)) {
+                            log('Excluding sitemap/manifest anchor link');
                             return;
                         }
-                        // 排除指向当前页面自身的链接（无论什么原因，页面自身 HTML 不是 feed）
-                        if (url === location.origin + location.pathname || url === location.href) {
+                        // 排除指向当前页面自身的链接（包括仅带 #hash 的锚点）
+                        const targetBase = urlObj.origin + urlObj.pathname + urlObj.search;
+                        const currentBase = location.origin + location.pathname + location.search;
+                        if (targetBase === currentBase || url === location.href) {
                             log('Excluding self-referencing anchor');
                             return;
                         }
@@ -319,8 +330,9 @@
         return candidates;
     };
     
-    // 检测主流程：首次注入与 BFCache 恢复共用同一份逻辑
+    // 检测主流程：首次注入、SPA 跳转与 BFCache 恢复共用同一份逻辑
     const runDetection = () => {
+        window.__rssllLastUrl = location.href;
         log('Detection started at', new Date().toISOString());
         if (!detectFeedContent()) {
             // 总是发消息 —— 即使 scanLinks 没找到任何候选，
@@ -329,6 +341,7 @@
             sendCandidates(links);
         }
     };
+    window.__rssllRunDetection = runDetection;
 
     // BFCache 恢复：页面从往返缓存还原时重新检测一次
     window.addEventListener('pageshow', event => {

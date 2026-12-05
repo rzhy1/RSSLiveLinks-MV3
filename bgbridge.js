@@ -33,8 +33,7 @@
  *   bgBridge.on(event, cb)  - listen for pushed state updates (needs port)
  *
  * It also hosts Feed "replicas" (popup-side mirrors of background Feed
- * objects) and the helpers that used to live in the background page
- * (sortFeedItems, applyStyleOptions).
+ * objects) and helpers such as applyStyleOptions. (sortFeedItems lives in utilities.js.)
  */
 
 var bgBridge = (function() {
@@ -56,41 +55,46 @@ var bgBridge = (function() {
 		}
 	}
 
-	return {
-		init: function(usePort) {
-			return new Promise(function(resolve, reject) {
-				chrome.runtime.sendMessage({type: 'rssll_get_state'}, function(resp) {
-					var err = chrome.runtime.lastError;
-					if (err) {
-						reject(new Error(err.message));
+	function sendToBackground(msg, retried) {
+		return new Promise(function(resolve, reject) {
+			chrome.runtime.sendMessage(msg, function(resp) {
+				var err = chrome.runtime.lastError;
+				if (err) {
+					if (!retried && /receiving end does not exist/i.test(err.message)) {
+						chrome.runtime.sendMessage({type: 'rssll_ensure_offscreen'}, function() {
+							void chrome.runtime.lastError;
+							sendToBackground(msg, true).then(resolve, reject);
+						});
 						return;
 					}
-					state = resp;
-					if (usePort) {
-						port = chrome.runtime.connect({name: 'rssll-popup'});
-						port.onMessage.addListener(handlePortMessage);
-					}
-					resolve(state);
-				});
+					reject(new Error(err.message));
+					return;
+				}
+				resolve(resp);
+			});
+		});
+	}
+
+	return {
+		init: function(usePort) {
+			return sendToBackground({type: 'rssll_get_state'}).then(function(resp) {
+				state = resp;
+				if (usePort) {
+					port = chrome.runtime.connect({name: 'rssll-popup'});
+					port.onMessage.addListener(handlePortMessage);
+				}
+				return state;
 			});
 		},
 		on: function(event, cb) {
 			eventHandlers[event] = cb;
 		},
 		call: function(fn, args) {
-			return new Promise(function(resolve, reject) {
-				chrome.runtime.sendMessage({type: 'rssll_call', fn: fn, args: args || [], needResponse: true}, function(resp) {
-					var err = chrome.runtime.lastError;
-					if (err) {
-						reject(new Error(err.message));
-						return;
-					}
-					if (resp && resp.error) {
-						reject(new Error(resp.error));
-						return;
-					}
-					resolve(resp ? resp.result : undefined);
-				});
+			return sendToBackground({type: 'rssll_call', fn: fn, args: args || [], needResponse: true}).then(function(resp) {
+				if (resp && resp.error) {
+					throw new Error(resp.error);
+				}
+				return resp ? resp.result : undefined;
 			});
 		},
 		send: function(fn, args) {
@@ -103,16 +107,9 @@ var bgBridge = (function() {
 		},
 		// Re-fetch the complete snapshot (e.g. after an import)
 		refreshState: function() {
-			return new Promise(function(resolve, reject) {
-				chrome.runtime.sendMessage({type: 'rssll_get_state'}, function(resp) {
-					var err = chrome.runtime.lastError;
-					if (err) {
-						reject(new Error(err.message));
-						return;
-					}
-					state = resp;
-					resolve(state);
-				});
+			return sendToBackground({type: 'rssll_get_state'}).then(function(resp) {
+				state = resp;
+				return state;
 			});
 		},
 		setOptions: function(newOptions) {
@@ -204,34 +201,6 @@ function makeFeedReplica(snap) {
 		bgBridge.send('loadFeed', [this.url, dfltTimeout]);
 	};
 	return replica;
-}
-
-/*
- * Moved from the background page (used to be backgroundPage.sortFeedItems).
- */
-function sortFeedItems(feedObject, itemArray, sortItemsDefault) {
-	var algorithm = (feedObject.sortItems ? (feedObject.sortItems - 1) : sortItemsDefault);
-	if (!algorithm)
-		return;
-
-	if (algorithm == 1) {
-		itemArray.sort(
-			function(item1, item2) {
-				var title1 = getItemTitle(item1)
-				var title2 = getItemTitle(item2);
-				return (title1 ? (title2 ? title1.localeCompare(title2) : 1) : (title2 ? -1 : 0));
-			}
-		);
-	} else if (algorithm < 4) {
-		itemArray.sort(
-			function(item1, item2) {
-				var date1 = item1.pubDate;
-				var date2 = item2.pubDate;
-				var val = (date1 ? (date2 ? date1.getTime() - date2.getTime() : 1) : (date2 ? -1 : 0));
-				return (algorithm == 2 ? val : (0-val));
-			}
-		);
-	}
 }
 
 /*

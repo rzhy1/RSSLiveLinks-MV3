@@ -41,9 +41,7 @@ function clone(obj) {
 	return new ClonedObject;
 }
 
-var isoDateRE = new RegExp("([0-9]{4})(-([0-9]{2})(-([0-9]{2})" +
-		"(T([0-9]{2}):([0-9]{2})(:([0-9]{2})(\.([0-9]+))?)?" +
-		"(Z|(([-+])([0-9]{2}):([0-9]{2})))?)?)?)?");
+var isoDateRE = /([0-9]{4})(-([0-9]{2})(-([0-9]{2})(T([0-9]{2}):([0-9]{2})(:([0-9]{2})(\.([0-9]+))?)?(Z|(([-+])([0-9]{2}):([0-9]{2})))?)?)?)?/;
 
 function isTimeStamp(xmlDate) {
 	//return /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/.test(xmlDate);
@@ -51,34 +49,39 @@ function isTimeStamp(xmlDate) {
 }
 
 function timeStampToDate(timestamp) {
-	var d = timestamp.match(isoDateRE);
+	var d = timestamp ? String(timestamp).match(isoDateRE) : null;
 
 	if (d == null) return new Date();
 
 	var offset = 0;
-	var dat = new Date(d[1], 0, 1);
+	var dat = new Date(Number(d[1]), 0, 1);
 
-	if (d[3]) { dat.setMonth(d[3] - 1); }
-	if (d[5]) { dat.setDate(d[5]); }
-	if (d[7]) { dat.setHours(d[7]); }
-	if (d[8]) { dat.setMinutes(d[8]); }
-	if (d[10]) { dat.setSeconds(d[10]); }
+	if (d[3]) { dat.setMonth(Number(d[3]) - 1); }
+	if (d[5]) { dat.setDate(Number(d[5])); }
+	if (d[7]) { dat.setHours(Number(d[7])); }
+	if (d[8]) { dat.setMinutes(Number(d[8])); }
+	if (d[10]) { dat.setSeconds(Number(d[10])); }
 	if (d[12]) { dat.setMilliseconds(Number("0." + d[12]) * 1000); }
-	if (d[14]) {
-		offset = (Number(d[16]) * 60) + Number(d[17]);
-		offset *= ((d[15] == '-') ? 1 : -1);
+	if (d[13]) {
+		if (String(d[13]).toUpperCase() === 'Z') {
+			// 以 Z 结尾表示 UTC，偏移量为 0
+			offset = 0;
+		} else if (d[16] && d[17]) {
+			offset = (Number(d[16]) * 60) + Number(d[17]);
+			offset *= ((d[15] == '-') ? 1 : -1);
+		}
+		offset -= dat.getTimezoneOffset();
+		var time = (Number(dat) + (offset * 60 * 1000));
+		dat.setTime(time);
 	}
 
-	offset -= dat.getTimezoneOffset();
-	time = (Number(dat) + (offset * 60 * 1000));
-	dat.setTime(Number(time));
 	return dat;
 }
 
 
 function createDate(str) {
 	var dat = new Date(str);
-	if (dat == "Invalid Date") {
+	if (isNaN(dat.getTime())) {
 		dat = timeStampToDate(str);
 	}
 	return dat;
@@ -90,8 +93,16 @@ function disableSelect(elem) {
 }
 
 function unhtml(str) {
-	translator.innerHTML = str;
-	return translator.innerText.replace(/[\f\n\r\t\v\0]/g, ' ');
+	if (!str) return '';
+	// 安全修复：原先写入页面内的 #translator 再取 innerText，等于把订阅源里的 HTML 注入到扩展页面 DOM。
+	// 这里改用离线的 DOMParser 提取纯文本，不产生任何可执行的 DOM 节点。
+	var withBreaks = String(str).replace(/<\s*(br|p|div|li|tr)\b[^>]*>/gi, ' ');
+	if (typeof DOMParser !== 'undefined') {
+		var doc = new DOMParser().parseFromString(withBreaks, "text/html");
+		return (doc.body ? doc.body.textContent : '').replace(/[\f\n\r\t\v\0]/g, ' ');
+	}
+	// 兜底：无 DOMParser 的环境（如 Web Worker）退化为去标签
+	return withBreaks.replace(/<[^>]*>/g, ' ').replace(/[\f\n\r\t\v\0]/g, ' ');
 }
 
 function xmlAttrEscape(str) {
@@ -109,8 +120,22 @@ function isRelative(url) {
 	return !url.match(absoluteURLStart);
 }
 
+// 同步字符串哈希（非密码学），用于 Feed 内容变更检测。
+// 放在 utilities.js 中是因为 feedWorker.js 在 Web Worker 里运行，而 Worker 不加载 feed.js。
+function sha256Sync(text) {
+	// Simple string hash for change detection (not cryptographic)
+	// Used only when crypto.subtle is unavailable
+	let hash = 0;
+	for (let i = 0; i < text.length; i++) {
+		const char = text.charCodeAt(i);
+		hash = ((hash << 5) - hash) + char;
+		hash = hash & hash; // Convert to 32bit integer
+	}
+	return 'sync_' + Math.abs(hash).toString(16) + '_' + text.length;
+}
+
 function getRootURL(fullURL) {
-	start_from = fullURL.indexOf(".");
+	var start_from = fullURL.indexOf(".");
 	var slash = fullURL.indexOf("/", start_from);
 	return (slash > 0 ? fullURL.substring(0,slash) : fullURL);
 }	
@@ -118,4 +143,39 @@ function getRootURL(fullURL) {
 function getParentURL(fullURL, start) {
 	var slash = fullURL.lastIndexOf("/");
 	return (slash >= (start ? start : 0) ? fullURL.substring(0,slash) : fullURL);
+}
+
+function getItemTitle(item) {
+	if (!item.displayTitle) {
+		item.displayTitle = item.title ? trim11(unhtml(item.title)) : "(no title)";
+	}
+	return item.displayTitle;
+}
+
+function sortFeedItems(feedObject, itemArray, sortItemsDefault) {
+	var defaultAlg = (sortItemsDefault !== undefined)
+		? sortItemsDefault
+		: (typeof options !== 'undefined' && options ? options.sortItems : 0);
+	var algorithm = (feedObject.sortItems ? (feedObject.sortItems - 1) : defaultAlg);
+	if (!algorithm)
+		return;
+
+	if (algorithm == 1) {
+		itemArray.sort(
+			function(item1, item2) {
+				var title1 = getItemTitle(item1);
+				var title2 = getItemTitle(item2);
+				return (title1 ? (title2 ? title1.localeCompare(title2) : 1) : (title2 ? -1 : 0));
+			}
+		);
+	} else if (algorithm < 4) {
+		itemArray.sort(
+			function(item1, item2) {
+				var date1 = item1.pubDate;
+				var date2 = item2.pubDate;
+				var val = (date1 ? (date2 ? date1.getTime() - date2.getTime() : 1) : (date2 ? -1 : 0));
+				return (algorithm == 2 ? val : (0 - val));
+			}
+		);
+	}
 }
