@@ -80,7 +80,8 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         timeout, 
         isProxied: proxied && firstProxy >= 0,
         proxyIndex: firstProxy,       // -1 表示未使用代理
-         attemptHistory: [],
+        retryCount: 0,                // 已重试次数
+        attemptHistory: [],
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
@@ -98,7 +99,8 @@ function XMLHttpRequestor(manager, requestData) {
 
 XMLHttpRequestor.prototype._run = function() {
     const xhr = new XMLHttpRequest();
-     const attemptStartedAt = Date.now();
+    const { url, timeout, doneFunc, context, isProxied, proxyIndex } = this.requestData;
+    const attemptStartedAt = Date.now();
 
     xhr.addEventListener('loadend', () => {
         if (!this.isRetrying) {
