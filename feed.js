@@ -220,7 +220,8 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 		return;
 	}
 
-	
+	this.updating = true;
+	this._loadStartedAt = Date.now();
 	this._requestGeneration = (this._requestGeneration || 0) + 1;
 
 	if (this.networkTimeout > 0) {
