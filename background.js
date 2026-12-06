@@ -811,6 +811,13 @@ chrome.runtime.onMessage.addListener(
             sendResponse(getBridgeState());
             return true;
         }
+        if (request.type === 'rssll_alarm') {
+            if (loaded && !noAutoUpdates) {
+                try { updateFeeds(); }
+                catch (e) { console.error("Alarm feed update cycle failed:", e); }
+            }
+            return false;
+        }
         // MV3: tab lifecycle events forwarded by the service worker
         if (request.type === 'rssll_tab_event') {
             if (request.event === 'updated') {
@@ -994,7 +1001,19 @@ function handleBridgeCall(request, sendResponse) {
 			withFeed(args[0], function(feed) { feed.loadFeed(args[1]); });
 			return false;
 		case 'resetFeedUpdating':
-			withFeed(args[0], function(feed) { feed.updating = false; });
+			withFeed(args[0], function(feed) {
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+			});
+			return false;
+		case 'restartFeed':
+			withFeed(args[0], function(feed) {
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+				feed.loadFeed(args[1] || options.defaultTimeout);
+			});
 			return false;
 		case 'setSeen':
 		case 'setRead':
@@ -1971,8 +1990,11 @@ function clearRssCache() {
     feedInfo.feeds.forEach(feed => {
         let isStuck = false;
 
-        // 条件1：updating 长时间未完成（阈值放宽到 5 分钟，避免长超时/代理链被误判）
-        if (feed.updating && feed.updated && now - feed.updated.getTime() > 5 * 60 * 1000) {
+        // 只依据本轮请求开始时间判断卡死，不使用上一次成功更新时间。
+        const configuredTimeout = Math.max(0, Number(feed.networkTimeout || options.defaultTimeout || 0)) * 1000;
+        const stuckThreshold = Math.max(5 * 60 * 1000, configuredTimeout + 60 * 1000);
+        if (feed.updating && feed._loadStartedAt &&
+            now - feed._loadStartedAt > stuckThreshold) {
             isStuck = true;
         }
 
@@ -2002,7 +2024,11 @@ function clearRssCache() {
         if (isStuck) {
             feed.setError(null);                 // 清除错误状态
             feed.expire = new Date(0);           // 强制过期
+            if (feed.updating) {
+                feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+            }
             feed.updating = false;               // 解锁更新状态
+            feed._loadStartedAt = 0;
             if (feed.data) {
                 delete feed.data.txtHash;
                 delete feed.data.moreStories;
