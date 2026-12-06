@@ -81,6 +81,7 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         isProxied: proxied && firstProxy >= 0,
         proxyIndex: firstProxy,       // -1 表示未使用代理
         retryCount: 0,                // 已重试次数
+        attemptHistory: [],
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
@@ -99,6 +100,7 @@ function XMLHttpRequestor(manager, requestData) {
 XMLHttpRequestor.prototype._run = function() {
     const xhr = new XMLHttpRequest();
     const { url, timeout, doneFunc, context, isProxied, proxyIndex } = this.requestData;
+    const attemptStartedAt = Date.now();
 
     xhr.addEventListener('loadend', () => {
         if (!this.isRetrying) {
@@ -131,23 +133,29 @@ XMLHttpRequestor.prototype._run = function() {
             xhr.setRequestHeader("Pragma", "no-cache");
         }
         
+        const recordAttempt = (reason) => {
+            this.requestData.attemptHistory.push({
+                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : "direct",
+                status: xhr.status || 0,
+                durationMs: Date.now() - attemptStartedAt,
+                reason
+            });
+        };
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
-                // 记录本次是否经由代理，供上层按订阅记忆代理偏好
                 if (context) context.usedProxy = !!isProxied;
                 doneFunc(context, null, xhr.responseText);
             } else {
-                this.handleFailure(`HTTP Error: ${xhr.status} - ${xhr.statusText}`);
+                const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
+                recordAttempt(reason); this.handleFailure(reason);
             }
         };
-
-        xhr.onerror = () => {
-            this.handleFailure("Network request failed");
-        };
-
+        xhr.onerror = () => { recordAttempt("Network request failed"); this.handleFailure("Network request failed"); };
         xhr.ontimeout = () => {
-            this.handleFailure(`Request timed out after ${timeoutSeconds} seconds`);
+            const reason = `Timed out after ${timeoutSeconds} seconds`;
+            recordAttempt(reason); this.handleFailure(reason);
         };
+        xhr.onabort = () => { recordAttempt("Request aborted"); this.handleFailure("Request aborted"); };
         
         xhr.send();
     } catch (e) {
@@ -164,7 +172,10 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
 
     // 尝试次数 = 1 次直连 + 每个代理各 1 次（代理优先时只有各代理）
     if (retryCount + 1 >= maxAttempts) {
-        failFunc(context, `All attempts failed: ${errorMessage}`);
+        const history = (this.requestData.attemptHistory || []).map((item, index) =>
+            `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
+        );
+        failFunc(context, `All attempts failed:\n${history.join("\n") || errorMessage}`);
         return;
     }
 
@@ -175,7 +186,10 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
         // 代理请求失败 - 尝试下一个允许使用的代理
         const nextProxyIndex = nextAllowedProxyIndex(proxyIndex + 1);
         if (nextProxyIndex < 0) {
-            failFunc(context, `All attempts failed: ${errorMessage}`);
+            const history = (this.requestData.attemptHistory || []).map((item, index) =>
+                `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
+            );
+            failFunc(context, `All attempts failed:\n${history.join("\n") || errorMessage}`);
             return;
         }
         console.warn(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} failed (${errorMessage}), switching to: ${CORS_PROXY_SERVICES[nextProxyIndex].name}`);
@@ -184,7 +198,10 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
         // 原始请求失败 - 切换到代理模式，从第一个允许的代理开始
         const firstProxy = nextAllowedProxyIndex(0);
         if (firstProxy < 0) {
-            failFunc(context, `All attempts failed: ${errorMessage}`);
+            const history = (this.requestData.attemptHistory || []).map((item, index) =>
+                `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
+            );
+            failFunc(context, `All attempts failed:\n${history.join("\n") || errorMessage}`);
             return;
         }
         console.warn(`Direct request failed for ${url}, enabling proxy mode (${errorMessage})`);

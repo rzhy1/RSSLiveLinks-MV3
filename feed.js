@@ -222,6 +222,7 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 
 	this.updating = true;
 	this._loadStartedAt = Date.now();
+	this._requestGeneration = (this._requestGeneration || 0) + 1;
 
 	if (this.networkTimeout > 0) {
 		dfltTimeout = this.networkTimeout;
@@ -234,7 +235,7 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy };
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration };
 
 	if (!window.rssllWebWorker) {
 		localRunRequest("update_feed", request, this);
@@ -255,6 +256,11 @@ Feed.prototype._trackProxyPreference = function(data) {
 }
 
 Feed.prototype.handleUpdate = function(data) {
+	if (data.requestGeneration !== undefined &&
+		data.requestGeneration !== (this._requestGeneration || 0)) {
+		console.warn("Ignoring stale feed response:", this.name, data.requestGeneration);
+		return;
+	}
 	if (data.error) {
 		this.setError(data.error);
 		// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
@@ -281,6 +287,7 @@ Feed.prototype.endUpdate = function(changed) {
 	//console.warn("Feed " + this.name + ": running endUpdate");
 
 	this.updating = false;
+	this._loadStartedAt = 0;
 	this.updated = new Date();
 	this.setExpireTime();
 

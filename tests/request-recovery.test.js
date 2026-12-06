@@ -1,0 +1,112 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+
+function loadScript(file, globals = {}) {
+  const context = {
+    console,
+    Date,
+    setTimeout,
+    clearTimeout,
+    ...globals
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
+  return context;
+}
+
+test('transport diagnostics retain both direct failure and proxy HTTP 522', async () => {
+  const requests = [];
+  const outcomes = [
+    { type: 'error', status: 0, statusText: '' },
+    { type: 'load', status: 522, statusText: 'Origin Connection Time-out' }
+  ];
+
+  class FakeXHR {
+    constructor() {
+      this.listeners = {};
+      this.status = 0;
+      this.statusText = '';
+      requests.push(this);
+    }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open(method, url) { this.method = method; this.url = url; }
+    setRequestHeader() {}
+    send() {
+      const outcome = outcomes.shift();
+      queueMicrotask(() => {
+        this.status = outcome.status;
+        this.statusText = outcome.statusText;
+        if (outcome.type === 'error') this.onerror();
+        else this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  let failure = '';
+  await new Promise(resolve => {
+    manager.runRequest(
+      'https://github.com/curl/curl/releases.atom',
+      {},
+      () => assert.fail('request should fail'),
+      (_ctx, error) => { failure = error; resolve(); },
+      5,
+      false
+    );
+  });
+
+  assert.match(failure, /direct: Network request failed/);
+  assert.match(failure, /allorigins\.win: HTTP 522/);
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].url, /^https:\/\/github\.com\//);
+  assert.match(requests[1].url, /^https:\/\/api\.allorigins\.win\//);
+});
+
+test('Feed.loadFeed assigns a new generation to every accepted refresh', () => {
+  const captured = [];
+  const context = loadScript('feed.js', {
+    window: {},
+    localRunRequest: (_kind, request) => captured.push(request)
+  });
+  const feed = Object.create(context.Feed.prototype);
+  Object.assign(feed, {
+    name: 'test',
+    url: 'https://example.com/feed.xml',
+    data: {},
+    updating: false,
+    networkTimeout: 0,
+    preferProxy: false
+  });
+
+  feed.loadFeed(45);
+  assert.equal(captured[0].requestGeneration, 1);
+  assert.equal(feed.updating, true);
+
+  feed.updating = false;
+  feed.loadFeed(45);
+  assert.equal(captured[1].requestGeneration, 2);
+});
+
+test('late response from an older generation cannot mutate Feed state', () => {
+  const context = loadScript('feed.js', { window: {} });
+  const feed = Object.create(context.Feed.prototype);
+  let updates = 0;
+  let errors = 0;
+  Object.assign(feed, {
+    name: 'test',
+    _requestGeneration: 3,
+    setError: () => { errors++; },
+    endUpdate: () => { updates++; }
+  });
+
+  feed.handleUpdate({ requestGeneration: 2, error: 'late HTTP 522' });
+  assert.equal(errors, 0);
+  assert.equal(updates, 0);
+});
