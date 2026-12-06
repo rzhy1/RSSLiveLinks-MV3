@@ -1154,11 +1154,12 @@ function reloadAllFeeds() {
         
         // **核心修改**: 在发起刷新前，强制重置 updating 状态
         if (feed.updating) {
-            console.warn(`Feed "${feed.name}" was stuck. Resetting...`);
+            console.warn(`Feed "${feed.name}" is already updating; restarting it explicitly.`);
             feed.updating = false;
-            bgBridge.send('resetFeedUpdating', [feed.url]);
+            bgBridge.send('restartFeed', [feed.url, options.defaultTimeout]);
+        } else {
+            internalUpdateFeed(feed);
         }
-        internalUpdateFeed(feed);
     }
     setLoadingMsg();
 }
