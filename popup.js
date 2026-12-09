@@ -43,7 +43,6 @@ var loadingTotal = 0;      // 本轮刷新的总数，用于显示 "已更新 x/
 var loadingActive = false; // 是否处于一轮刷新中
 var feedDataDivs = {};
 var feedPositions = {};
-var groupPositions = {};
 var ctxURL2ItemDiv = {};
 var ctxURL2FeedDiv = {};
 var ctxURL2GroupDiv = {};
@@ -56,7 +55,6 @@ var tabOpened = false;
 var feedDataClass = "feedData";
 var dataHeightAdjustment = 202;
 var useGroups = false;
-var tooltipShowing = false;
 var densitySettings = [3, 4, 5];
 
 // MV3: fetch the background state snapshot, build local feed replicas,
@@ -175,7 +173,6 @@ function main() {
 			if (!groupFeed) {
 				groupFeed = {name: groupTag + ": " + feedGroup, url: "group:" + feedGroup, feeds: []};
 				dummyFeeds[groupIndex] = groupFeed;
-				groupPositions[groupFeed.url] = groupIndex-1;
 				if (!groupFragment) {
 					groupFragment = document.createDocumentFragment();
 				}
@@ -797,13 +794,6 @@ function setItemTitleStyles(title, itemTitleClass) {
 		title.className = className;
 }
 
-function getItemTitle(item) {
-	if (!item.displayTitle) {
-		item.displayTitle = item.title ? trim11(unhtml(item.title)) : "(no title)";
-	}
-	return item.displayTitle;
-}
-
 function createItemTooltip(item, itemText) {
 
 	if (itemText.tooltip == undefined) {
@@ -827,18 +817,6 @@ function createItemTooltip(item, itemText) {
 	}
 }
 
-/*
- * TODO!!!! TOOLTIP PROBLEM WITH MANIFEST2
- */
-function showItemTooltip(evt) {
-	var itemText = evt.currentTarget;
-    var item = getItem(itemText.parentNode.itemIdxs);
-	createItemTooltip(item, itemText);
-	//
-	//tooltipShowing=true;
-	//Tip({arguments: [itemText.tooltip], event: evt});
-}
-
 function setItemToolTip(item, itemText) {
 	//Tooltip creation is a bit heavy, so we make it a JIT operation,
 	//creating only when the mouse is over the item for the first time.
@@ -847,13 +825,6 @@ function setItemToolTip(item, itemText) {
 	if (tt)
 		itemText.tooltip = tt;
 	itemText.title = item.toolTip
-	//itemText.onmouseover = showItemTooltip;
-	//itemText.onmouseout=closeTooltip;
-}
-
-function closeTooltip() {
-	//tooltipShowing = false;
-	//UnTip();
 }
 
 function getGroupToolTip(group) {
@@ -1154,11 +1125,12 @@ function reloadAllFeeds() {
         
         // **核心修改**: 在发起刷新前，强制重置 updating 状态
         if (feed.updating) {
-            console.warn(`Feed "${feed.name}" was stuck. Resetting...`);
+            console.warn(`Feed "${feed.name}" is already updating; restarting it explicitly.`);
             feed.updating = false;
-            bgBridge.send('resetFeedUpdating', [feed.url]);
+            bgBridge.send('restartFeed', [feed.url, options.defaultTimeout]);
+        } else {
+            internalUpdateFeed(feed);
         }
-        internalUpdateFeed(feed);
     }
     setLoadingMsg();
 }
@@ -1173,9 +1145,11 @@ function reloadGroup(group) {
 }
 
 function internalUpdateFeed(feed) {
-	if (feed && !feed.updating) {
-		feed.loadFeed(options.defaultTimeout);
-	}
+	if (!feed) return;
+	// 手动刷新一律让后台强制结束旧请求并重新发起（插到队首）：
+	// 不能因为弹窗副本还停在 updating、或后台请求卡在传输层就被静默跳过。
+	feed.updating = true;
+	bgBridge.send('restartFeed', [feed.url, options.defaultTimeout]);
 }
 
 function reloadFeedEvent(evt) {
@@ -1469,14 +1443,7 @@ function keyDownHandler(evt) {
 		evt.stopImmediatePropagation();
 		evt.stopPropagation();
 		return false;
-	} else if (evt.keyCode == 27 || evt.keyCode == 8) {  //ESCAPE or Backspace - override if the tooltip is showing;
-		if (tooltipShowing) {
-			closeTooltip();
-			evt.returnValue = false;
-			evt.stopImmediatePropagation();
-			evt.stopPropagation();
-			return false;
-		}
+	} else if (evt.keyCode == 27 || evt.keyCode == 8) {  //ESCAPE or Backspace
 		return true;
 	} else if (evt.keyCode == 13) {  //ENTER
 		if (currentItem) {
@@ -1517,7 +1484,6 @@ function keyDownHandler(evt) {
 }
 
 function showTooltip(item) {
-	closeTooltip();
 	var target = item.getElementsByClassName("itemTitleText")[0];
 	if (!target) return;
 	var feedItem = (target.parentNode && getItem) ? getItem(target.parentNode.itemIdxs) : undefined;
@@ -1531,7 +1497,6 @@ function changeCurrent(dataDiv, direction, item, scroll) {
 	if (currentItem) {
 		current = currentItem.parentNode;
 		if (current) {
-			closeTooltip();
 			current.className = "item";
 			currentItem = undefined;
 		}

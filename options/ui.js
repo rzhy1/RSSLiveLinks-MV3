@@ -136,21 +136,6 @@ function updateStatus(text, timeout) {
 	}
 }
 
-function updateDialog(overlayName, text, timeout) {
-	var overlay = document.getElementById(overlayName);
-	var messages = overlay.getElementsByClassName("messages")[0];
-	if (messages) {
-		messages.innerHTML = text;
-		messages.title = text;
-		messages.className = "messages messages-show";
-		if (timeout) {
-			setTimeout(function() {
-				messages.className = "messages messages-hide";
-			}, timeout);
-		}
-	}
-}
-
 function checkNumeric()
 {
 	// Get ASCII value of key that user pressed

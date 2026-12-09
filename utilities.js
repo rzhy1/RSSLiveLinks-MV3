@@ -35,18 +35,7 @@ function trim11 (str) {
 	return str;
 }
 
-function clone(obj) {
-	var ClonedObject = function(){};
-	ClonedObject.prototype = obj;
-	return new ClonedObject;
-}
-
 var isoDateRE = /([0-9]{4})(-([0-9]{2})(-([0-9]{2})(T([0-9]{2}):([0-9]{2})(:([0-9]{2})(\.([0-9]+))?)?(Z|(([-+])([0-9]{2}):([0-9]{2})))?)?)?)?/;
-
-function isTimeStamp(xmlDate) {
-	//return /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/.test(xmlDate);
-	return isoDateRE.test(xmlDate);
-}
 
 function timeStampToDate(timestamp) {
 	var d = timestamp ? String(timestamp).match(isoDateRE) : null;
@@ -112,12 +101,6 @@ function xmlAttrEscape(str) {
 	str = str.replace(/</g, "&lt;");
 	str = str.replace(/>/g, "&gt;");
 	return str;
-}
-
-var absoluteURLStart = /^[a-zA-Z]+:\/\/.*/;
-
-function isRelative(url) {
-	return !url.match(absoluteURLStart);
 }
 
 // 同步字符串哈希（非密码学），用于 Feed 内容变更检测。

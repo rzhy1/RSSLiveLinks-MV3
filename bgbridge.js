@@ -160,16 +160,22 @@ function applyFeedSnapshot(replica, snap) {
 	replica._unseenCount = snap._unseenCount || 0;
 	replica._unreadCount = snap._unreadCount || 0;
 	var snapData = snap.data || {};
-	var itemsByGuid = snapData.itemsByGuid || {};
-	for (var guid in itemsByGuid) {
-		reviveFeedItem(itemsByGuid[guid]);
+	var prevData = replica.data || {};
+	// 后台可能只推元数据（未读数/错误状态变化、内容未变），此时 itemsByGuid
+	// 缺省，必须沿用弹窗里已有的条目，否则整个订阅的条目会被清空。
+	var hasItems = snapData.itemsByGuid !== undefined;
+	var itemsByGuid = hasItems ? snapData.itemsByGuid : (prevData.itemsByGuid || {});
+	if (hasItems) {
+		for (var guid in itemsByGuid) {
+			reviveFeedItem(itemsByGuid[guid]);
+		}
 	}
 	replica.data = {
 		updateCycleId: 0,
 		baseURL: undefined,
 		parentURL: undefined,
 		deletedItems: [],
-		itemGuids: snapData.itemGuids || [],
+		itemGuids: hasItems ? (snapData.itemGuids || []) : (prevData.itemGuids || []),
 		itemsByGuid: itemsByGuid,
 		moreStories: snapData.moreStories,
 		txtHash: "",

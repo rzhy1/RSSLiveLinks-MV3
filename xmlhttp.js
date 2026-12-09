@@ -68,7 +68,7 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
     }
 };
 
-XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy) {
+XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
     const proxied = !!preferProxy;
     const firstProxy = proxied ? nextAllowedProxyIndex(0) : -1;
     const proxyCount = allowedProxyCount();
@@ -80,11 +80,20 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         timeout, 
         isProxied: proxied && firstProxy >= 0,
         proxyIndex: firstProxy,       // -1 表示未使用代理
+        directTried: !(proxied && firstProxy >= 0),
         retryCount: 0,                // 已重试次数
+        attemptHistory: [],
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
-    this.requestQueue.push(requestData);
+    if (priority) {
+        // 手动刷新：丢掉同一地址尚未开始的旧请求（其响应已因 generation
+        // 变化被忽略），再插到队首，避免网络恢复后仍排在大量旧请求后面。
+        this.requestQueue = this.requestQueue.filter(function(item) { return item.url !== url; });
+        this.requestQueue.unshift(requestData);
+    } else {
+        this.requestQueue.push(requestData);
+    }
     this._runNextInQueue();
 };
 
@@ -93,78 +102,207 @@ function XMLHttpRequestor(manager, requestData) {
     this.manager = manager;
     this.requestData = requestData;
     this.isRetrying = false;
+    this.slotReleased = false;
+    this.failed = false;
+    this.directFetchTried = false;
     this._run();
 }
 
-XMLHttpRequestor.prototype._run = function() {
-    const xhr = new XMLHttpRequest();
-    const { url, timeout, doneFunc, context, isProxied, proxyIndex } = this.requestData;
+// 并发槽位只归还一次：避免 loadend / onerror / catch 多路径重复归还导致
+// activeRequests 计数错乱，或漏归还导致队列永久停摆。
+XMLHttpRequestor.prototype._releaseSlot = function() {
+    if (this.slotReleased) return;
+    this.slotReleased = true;
+    this.manager._requestFinished();
+};
 
-    xhr.addEventListener('loadend', () => {
-        if (!this.isRetrying) {
-            this.manager._requestFinished();
-        }
-    });
-    
-    // 确定请求URL
+// 终止失败：统一出口，保证只回调一次、只归还一次槽位
+XMLHttpRequestor.prototype._fail = function(errorMessage) {
+    if (this.failed) return;
+    this.failed = true;
+    this.isRetrying = true;
+    const history = (this.requestData.attemptHistory || []).map((item, index) =>
+        `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
+    );
+    this._releaseSlot();
+    this.requestData.failFunc(this.requestData.context, `All attempts failed: ${this.requestData.url}\n${history.join("\n") || errorMessage}`);
+};
+
+XMLHttpRequestor.prototype._run = function() {
+    const { context, isProxied } = this.requestData;
+
+    // 请求真正开始执行（而不是排进队列）时刷新时间戳：
+    // 大量请求排队时，队列等待不应被误判为“请求卡死”。
+    if (context && context.testing && context.testing.feed) {
+        context.testing.feed._loadStartedAt = Date.now();
+    }
+
+    // 直连优先用 fetch：从扩展页发出的 XHR 会把目标站点的 Cookie 一并带上
+    // （实测发送了 GitHub 的 user_session / _gh_sess 等登录态），既泄露隐私，
+    // 也可能让站点按“登录用户”返回不同结果。fetch 可显式 credentials:'omit'。
+    if (!isProxied && !this.directFetchTried && typeof fetch === 'function') {
+        this.directFetchTried = true;
+        this._runDirectFetch();
+        return;
+    }
+    this._runXhr();
+};
+
+XMLHttpRequestor.prototype._buildRequestUrl = function() {
+    const { url, isProxied, proxyIndex } = this.requestData;
     let requestUrl;
     if (isProxied && proxyIndex >= 0 && proxyIndex < CORS_PROXY_SERVICES.length) {
         const proxyService = CORS_PROXY_SERVICES[proxyIndex];
         console.log(`Using proxy: ${proxyService.name}`);
         requestUrl = proxyService.format(url);
-        // 防缓存：外层 URL 追加时间戳，避免代理/CDN 直接命中上一次的缓存响应
-        requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
     } else {
         requestUrl = url;
+        const hashIdx = requestUrl.indexOf('#');
+        if (hashIdx !== -1) requestUrl = requestUrl.substring(0, hashIdx);
     }
+    // 追加一次性参数（不改主机，代理规则仍匹配），避免命中缓存
+    requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
+    this.effectiveUrl = requestUrl;
+    return requestUrl;
+};
+
+XMLHttpRequestor.prototype._runDirectFetch = function() {
+    const { url, timeout, doneFunc, context } = this.requestData;
+    const requestUrl = this._buildRequestUrl();
+    const timeoutSeconds = parseInt(timeout, 10);
+    const limitMs = (timeoutSeconds > 0 ? timeoutSeconds : 45) * 1000;
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => { try { controller.abort(); } catch (e) {} }, limitMs);
+    let settled = false;
+
+    const finish = (errMessage, text, status) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!errMessage) {
+            this._releaseSlot();
+            if (context) context.usedProxy = false;
+            doneFunc(context, null, text);
+            return;
+        }
+        this.requestData.attemptHistory.push({
+            endpoint: 'direct(fetch)',
+            status: status || 0,
+            durationMs: Date.now() - startedAt,
+            reason: errMessage
+        });
+        // 同一并发槽位继续用 XHR 重试一次直连，再按原逻辑切换代理
+        console.warn(`Direct fetch failed for ${url}: ${errMessage}; retrying with XHR`);
+        this._runXhr();
+    };
+
+    try {
+        fetch(requestUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal })
+            .then(res => {
+                if (!res.ok) {
+                    const err = new Error('HTTP ' + res.status);
+                    err.httpStatus = res.status;
+                    throw err;
+                }
+                return res.text();
+            })
+            .then(text => finish(null, text))
+            .catch(err => {
+                const msg = (err && err.name === 'AbortError')
+                    ? `Timed out after ${Math.round(limitMs / 1000)} seconds`
+                    : (err && err.httpStatus ? `HTTP ${err.httpStatus}` : 'Network request failed: ' + (err && err.message ? err.message : err));
+                finish(msg, null, err && err.httpStatus);
+            });
+    } catch (e) {
+        finish('Failed to send request: ' + (e && e.message ? e.message : e));
+    }
+};
+
+XMLHttpRequestor.prototype._runXhr = function() {
+    const xhr = new XMLHttpRequest();
+    const { timeout, doneFunc, context, isProxied, proxyIndex } = this.requestData;
+    const attemptStartedAt = Date.now();
+    const requestUrl = this._buildRequestUrl();
+
+    xhr.addEventListener('loadend', () => {
+        this._releaseSlot();
+    });
 
     try {
         xhr.open("GET", requestUrl, true);
         xhr.responseType = 'text';
         
         const timeoutSeconds = parseInt(timeout, 10);
-        xhr.timeout = timeoutSeconds > 0 ? timeoutSeconds * 1000 : 0; 
+        // 超时值缺失/非法时绝不能设为 0（0 表示"永不超时"）。一旦连接挂起，
+        // 该请求会永久占用一个并发槽位，4 次之后整个刷新队列停摆，
+        // 表现为"怎么刷新都失败，只有重启扩展才恢复"。
+        xhr.timeout = (timeoutSeconds > 0 ? timeoutSeconds : 45) * 1000;
         
-        // 仅对原始请求禁用缓存
-        if (!isProxied) {
-            xhr.setRequestHeader("Cache-Control", "no-cache, no-store, max-age=0");
-            xhr.setRequestHeader("Pragma", "no-cache");
-        }
+        // 不发送 Cache-Control / Pragma 自定义头：
+        // 它们会让请求变成"非简单请求"，部分代理/网关（实测 ZeroOmega + Clash 链路）
+        // 会因此把连接中途断开，表现为 HTTP 0 + 约 21 秒后失败，而同样的地址在
+        // 标签页或 fetch 中却正常。订阅源自身带 ETag/Cache-Control，浏览器会正常校验。
         
+        const recordAttempt = (reason) => {
+            this.requestData.attemptHistory.push({
+                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : "direct",
+                status: xhr.status || 0,
+                durationMs: Date.now() - attemptStartedAt,
+                reason
+            });
+        };
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
-                // 记录本次是否经由代理，供上层按订阅记忆代理偏好
                 if (context) context.usedProxy = !!isProxied;
                 doneFunc(context, null, xhr.responseText);
             } else {
-                this.handleFailure(`HTTP Error: ${xhr.status} - ${xhr.statusText}`);
+                const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
+                recordAttempt(reason); this.handleFailure(reason, false);
             }
         };
-
-        xhr.onerror = () => {
-            this.handleFailure("Network request failed");
-        };
-
+        xhr.onerror = () => { recordAttempt("Network request failed"); this.handleFailure("Network request failed", true); };
         xhr.ontimeout = () => {
-            this.handleFailure(`Request timed out after ${timeoutSeconds} seconds`);
+            const reason = `Timed out after ${timeoutSeconds} seconds`;
+            recordAttempt(reason); this.handleFailure(reason, true);
         };
+        xhr.onabort = () => { recordAttempt("Request aborted"); this.handleFailure("Request aborted", true); };
         
         xhr.send();
     } catch (e) {
-        // 同步异常不会触发 loadend；若 handleFailure 未安排重试，必须手动归还并发槽位
+        // 同步异常不会触发 loadend；handleFailure 内部会归还槽位（且只会归还一次）
         this.handleFailure(`Failed to send request: ${e.message}`);
-        if (!this.isRetrying) {
-            this.manager._requestFinished();
-        }
     }
 };
 
 XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
-    const { url, context, failFunc, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
+    if (this.failed) return;
+    this._continueFailure(errorMessage);
+};
+
+XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
+    if (this.failed) return;
+    const { url, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
+
+    // 代理优先的源：代理失败且本轮还没试过直连时，补一次直连再判定失败。
+    // 公共代理（allorigins）经常返回 522，而用户切换代理节点后直连往往已经
+    // 恢复；不补直连会让这类订阅被历史偏好永久锁在失效的代理上。
+    if (isProxied && !this.requestData.directTried) {
+        console.warn(`Proxy attempt failed for ${url}, trying direct before giving up (${errorMessage})`);
+        this.isRetrying = true;
+        this.requestData.retryCount = retryCount + 1;
+        this.requestData.maxAttempts = retryCount + 2;
+        this.requestData.isProxied = false;
+        this.requestData.proxyIndex = -1;
+        this.requestData.directTried = true;
+        this.manager.requestQueue.push(this.requestData);
+        this._releaseSlot();
+        return;
+    }
 
     // 尝试次数 = 1 次直连 + 每个代理各 1 次（代理优先时只有各代理）
     if (retryCount + 1 >= maxAttempts) {
-        failFunc(context, `All attempts failed: ${errorMessage}`);
+        this._fail(errorMessage);
         return;
     }
 
@@ -175,7 +313,7 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
         // 代理请求失败 - 尝试下一个允许使用的代理
         const nextProxyIndex = nextAllowedProxyIndex(proxyIndex + 1);
         if (nextProxyIndex < 0) {
-            failFunc(context, `All attempts failed: ${errorMessage}`);
+            this._fail(errorMessage);
             return;
         }
         console.warn(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} failed (${errorMessage}), switching to: ${CORS_PROXY_SERVICES[nextProxyIndex].name}`);
@@ -184,7 +322,7 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
         // 原始请求失败 - 切换到代理模式，从第一个允许的代理开始
         const firstProxy = nextAllowedProxyIndex(0);
         if (firstProxy < 0) {
-            failFunc(context, `All attempts failed: ${errorMessage}`);
+            this._fail(errorMessage);
             return;
         }
         console.warn(`Direct request failed for ${url}, enabling proxy mode (${errorMessage})`);
@@ -192,7 +330,7 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
         this.requestData.proxyIndex = firstProxy;
     }
 
-    // 排队顺序：先入队再记完成，避免重试被插到正在等待的订阅源之前反复抢占队首
+    // 排队顺序：先入队再归还槽位，避免重试被插到正在等待的订阅源之前反复抢占队首
     this.manager.requestQueue.push(this.requestData);
-    this.manager._requestFinished();
+    this._releaseSlot();
 };

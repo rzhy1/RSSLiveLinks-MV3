@@ -150,38 +150,6 @@ function createBookmarkFolder(feed, doneFunction, parentFolder) {
 	}
 }
 
-function checkAllFeedFolders() {
-	var doneData = {count: feedInfo.feeds.length};
-	feedInfo.feeds.forEach( function(feed) {
-		checkFeedFolder(feed, doneData);
-	});
-}
-
-function checkFeedFolder(feed, doneData) {
-	var folderId = folderIds[feed.url];
-	if (!folderId) {
-		doneData.count--;
-		if (doneData.count <= 0 && doneData.changes) {
-			saveFolderIds();
-			saveOptions();
-		}
-		return;
-	}
-	callBookmarks('get', [folderId], function(nodes) {
-		if (!nodes || nodes.length == 0) {
-			delete folderIds[feed.url];
-			delete feedsByFolderId[folderId];
-			feed.useBookmarkFolder = false;
-			doneData.changes = true;
-		}
-		doneData.count--;
-		if (doneData.count <= 0 && doneData.changes) {
-			saveFolderIds();
-			saveOptions();
-		}
-	});
-}
-
 function earlyInitBookmarks() {
 	firstTime = loadFolderIds();
 	if (typeof chrome !== 'undefined' && chrome.bookmarks && chrome.bookmarks.onRemoved) {
@@ -452,7 +420,6 @@ function performFolderUpdates(doneData, bookmarks) {
 	var feed = doneData.feed;
 	var items = feed.getItems();
 	var deletedItems =  [];
-	var toDeleteIds = [];
 	var itemBookmarkIds = [];
 	var folderBookmarkIds = [];
 	var toDo = 0;

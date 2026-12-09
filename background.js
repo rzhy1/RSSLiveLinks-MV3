@@ -33,9 +33,7 @@ const PROBE_CACHE_TTL = 5 * 60 * 1000; // 5 分钟缓存
 const PROBE_CACHE_MAX = 200;      // 硬上限：超过则淘汰最旧条目，防止 offscreen 常驻无限增长
 window.addEventListener("load", init, false);
 var manifest = {version: "unknown"};
-var versionChanged = false;
 var noAutoUpdates = false;
-var inWorker = false;
 var options = {
 	subscriptions: [],
 	groups: {},
@@ -59,29 +57,21 @@ var options = {
 	showAvailable: true,
 	useGroups: false,
 	maintainBadge: true,
-	storageSizeWarningMade: false,
 	sortItems: 0,
 	fixPopupClosesBug: false,
 	popupDensity: 0,
 	styleOptions: {}
 };
 
-var currentTimer;
 var feedInfo = {feeds: [], feedsByURL: {}};
-var lastPopupTab;
 var loaded = false;
-var updatingCount = 0;
 var updating = false;
 var seenStates = {}; 
-var lastOpenedFeed;
 var delayedTabs = [];
 var popupStateInfo = {};
 var unseenFeedCount = 0;
 var errorFeedCount = 0;
-var storageSizeWarningMade = false;
-var extensionFS;
 var xmlHttpRequestManager;
-var rssllWebWorker;
 
 function initStep(name, fn) {
 	try {
@@ -92,7 +82,6 @@ function initStep(name, fn) {
 }
 
 function init() {
-	initStep("initExtensionFS", initExtensionFS);
 	initStep("initGraphics", initGraphics);
 	initStep("getManifest", getManifest);
 	initStep("earlyInitBookmarks", earlyInitBookmarks);
@@ -224,7 +213,6 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
     
     // 从第一个候选 URL 或 pageUrl 提取 origin，供后续 probeFeedPaths 使用
     const origin = (pageUrl || candidates[0]?.url || '').replace(/^(https?:\/\/[^\/]+).*/, '$1');
-    const pageHost = new URL(origin + '/').hostname;
 
     const validFeeds = [];
     const feedUrlCheck = new Set();
@@ -811,6 +799,13 @@ chrome.runtime.onMessage.addListener(
             sendResponse(getBridgeState());
             return true;
         }
+        if (request.type === 'rssll_alarm') {
+            if (loaded && !noAutoUpdates) {
+                try { updateFeeds(); }
+                catch (e) { console.error("Alarm feed update cycle failed:", e); }
+            }
+            return false;
+        }
         // MV3: tab lifecycle events forwarded by the service worker
         if (request.type === 'rssll_tab_event') {
             if (request.event === 'updated') {
@@ -880,7 +875,35 @@ function serializeItems(itemsByGuid) {
 	return result;
 }
 
-function serializeFeed(feed) {
+/*
+ * 生成推送给弹窗的快照。
+ * options.includeItems === false 时只发元数据，条目由弹窗沿用上一份副本：
+ * 未读数归零、错误状态变化、内容未变等场景条目根本没变，没必要把整包条目
+ * 重新序列化、结构化克隆一遍（这是“更新所有源”时内存峰值的主要来源之一）。
+ * 发送条目时也只发前 maxItems 条 —— 弹窗的 getItems() 本来就只展示这么多。
+ */
+function serializeFeed(feed, options) {
+	var includeItems = !options || options.includeItems !== false;
+	var data = {
+		moreStories: feed.data.moreStories,
+		faviconURL: feed.data.faviconURL,
+		ttl: feed.data.ttl,
+		txtHash: feed.data.txtHash || null,
+		pubDate: (feed.data.pubDate instanceof Date) ? feed.data.pubDate.getTime() : null
+	};
+	if (includeItems) {
+		var guids = feed.data.itemGuids || [];
+		if (feed.maxItems >= 0 && guids.length > feed.maxItems) {
+			guids = guids.slice(0, feed.maxItems);
+		}
+		var items = {};
+		for (var i = 0; i < guids.length; ++i) {
+			var item = feed.data.itemsByGuid[guids[i]];
+			if (item) items[guids[i]] = item;
+		}
+		data.itemGuids = guids;
+		data.itemsByGuid = serializeItems(items);
+	}
 	return {
 		name: feed.name,
 		url: feed.url,
@@ -899,15 +922,7 @@ function serializeFeed(feed) {
 		_seenStates: feed._seenStates,
 		_unseenCount: feed._unseenCount,
 		_unreadCount: feed._unreadCount,
-		data: {
-			itemGuids: feed.data.itemGuids,
-			itemsByGuid: serializeItems(feed.data.itemsByGuid),
-			moreStories: feed.data.moreStories,
-			faviconURL: feed.data.faviconURL,
-			ttl: feed.data.ttl,
-			txtHash: feed.data.txtHash || null,
-			pubDate: (feed.data.pubDate instanceof Date) ? feed.data.pubDate.getTime() : null
-		}
+		data: data
 	};
 }
 
@@ -923,7 +938,7 @@ function serializeTabFeeds() {
 function getBridgeState() {
 	return {
 		options: options,
-		feeds: feedInfo.feeds.map(serializeFeed),
+		feeds: feedInfo.feeds.map(function(feed) { return serializeFeed(feed); }),
 		feedsByURL: feedInfo.feedsByURL,
 		tabFeedsByURL: serializeTabFeeds(),
 		version: manifest.version
@@ -991,10 +1006,22 @@ function handleBridgeCall(request, sendResponse) {
 			logMsg(args[0]);
 			return false;
 		case 'loadFeed':
-			withFeed(args[0], function(feed) { feed.loadFeed(args[1]); });
+			withFeed(args[0], function(feed) { feed.loadFeed(args[1], true); });
 			return false;
 		case 'resetFeedUpdating':
-			withFeed(args[0], function(feed) { feed.updating = false; });
+			withFeed(args[0], function(feed) {
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+			});
+			return false;
+		case 'restartFeed':
+			withFeed(args[0], function(feed) {
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+				feed.loadFeed(args[1] || options.defaultTimeout, true);
+			});
 			return false;
 		case 'setSeen':
 		case 'setRead':
@@ -1082,20 +1109,6 @@ function addAllTabs(tabs) {
 	for (var i = 0, len = tabs.length; i < len; ++i) {
 		addTabDetails(tabs[i]);
 	}       
-}
-
-function initExtensionFS() {
-    if(window.webkitRequestFileSystem) {
-        window.webkitRequestFileSystem(window.TEMPORARY, 1024 *1024, 
-            function (fs) {
-                console.log('Opened file system: ' + fs.name);
-                extensionFS = fs;
-            },
-            function failFS(e) {
-                console.error('Failed to open file system: ' + e);
-            }
-        );
-    }
 }
 
 function popupClosed(closedInfo) {
@@ -1232,7 +1245,6 @@ function checkVersion() {
 	var lastVersion = localStorage["version"];
 	if (lastVersion != manifest.version) {
 		saveToLocalStorage("version", manifest.version);
-		versionChanged = true;
 		notifyAction('setPopup', {"popup": "updated.html"});
 	}
 }
@@ -1297,9 +1309,7 @@ function loadSavedState() {
 	loadOptions();
 	buildFeedInfo();
 	loadAndSetSeenStates();
-	//if (versionChanged) {
-		cleanLocalStorage();
-	//}
+	cleanLocalStorage();
 }
 
 function changeMaxConcurrentRequests(num) {
@@ -1323,7 +1333,6 @@ function saveAllLocalStorage() {
 	saveOptions();
 	saveSeenStates();
 	saveFolderIds();
-	//feedInfo.feeds.forEach(saveFeedText);
 }
 
 function getConfigJSON() {
@@ -1402,9 +1411,7 @@ function mergeConfig(configJSON) {
 function updateOptions(newOptions) {
 	checkLocalStorageIntegrity();
 	var mods = false;
-	var doClean = false;
 	var doBuildFeeds = false;
-	var workerMods = false;
 	var subMods = {additions: false, deletions: false};
 
 	for(var key in newOptions) {
@@ -1426,12 +1433,6 @@ function updateOptions(newOptions) {
 				options[key] = newOptions[key];
 				checkBrowserIcon((key == "maintainBadge"));
 			}
-		} else if (key == "saveFeedXML") {
-		} else if (key == "useWebWorker") {
-			if (options[key] != newOptions[key]) {
-				options[key] = newOptions[key];
-				workerMods = true;
-			}
 		} else if (key == "subscriptions") {
 			options.subscriptions = newOptions.subscriptions;
 			doBuildFeeds = true;
@@ -1439,14 +1440,6 @@ function updateOptions(newOptions) {
 			options[key] = newOptions[key];
 		}
 	}
-
-	if (workerMods) {
-		setWorkerStrategy();
-	}
-
-/*	if (doClean) {
-		cleanLocalStorage();
-	} */
 
 	if (mods) {
 		feedInfo.feeds.forEach(function(feed) {
@@ -1545,7 +1538,6 @@ function feedUpdateCallback(feed, isUpdated) {
 	if (feed.error) {
 		console.error(feed.name + " has an error: " + feed.error);
 	} else if (isUpdated) {
-		//saveFeedText(feed);
 		if (feed.hasUnseen()) {
 			console.log(feed.name + " has unseen updates");
 		}
@@ -1554,7 +1546,7 @@ function feedUpdateCallback(feed, isUpdated) {
 		}
 	}
 	// MV3: notify an open popup so it can refresh this feed's display
-	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed), isUpdated: !!isUpdated});
+	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: !!isUpdated}), isUpdated: !!isUpdated});
 }
 
 function feedUnseenStateCallback(feed) {
@@ -1564,7 +1556,7 @@ function feedUnseenStateCallback(feed) {
 		unseenFeedCount--;
 	}
 	setButtonTitle(unseenFeedCount, errorFeedCount);
-	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed), isUpdated: false});
+	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
 
 function feedErrorStateCallback(feed) {
@@ -1574,7 +1566,7 @@ function feedErrorStateCallback(feed) {
 		errorFeedCount--;
 	}
 	setButtonTitle(unseenFeedCount, errorFeedCount);
-	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed), isUpdated: false});
+	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
 
 function buildFeedInfo() {
@@ -1740,24 +1732,8 @@ function openInTab(url, focus, reuseTab, delay, callback) {
 	);
 }
 
-function updateButtonTitle() {
-	var errors = 0;
-	var updates = 0;
-	feedInfo.feeds.forEach(function(feed) {
-		if (feed.error) {
-			errors++;
-		} else if (feed.hasUnseen()) {
-			updates++
-		}
-	});
-	if (errors != badgeErrors || updates != badgeCount) {
-		setButtonTitle(updates, errors);
-	}
-}
-
 var badgeCount = 0;
 var badgeErrors = 0;
-var badgeText = "";
 var animatedIconPath = "img/rssll_19x19.png";
 
 /*
@@ -1788,7 +1764,6 @@ function setButtonTitle(upds, errors) {
 	if (errors < 0)
 		errors = 0;
 	
-	var doBoing = (badgeCount < upds);
 	var goingToNonZero =(badgeCount <= 0 && upds != 0);
 	var goingToZero =(badgeCount > 0 && upds == 0);
 	
@@ -1919,50 +1894,16 @@ function doAnimate() {
   }
 }
 
-var nextPlay = 0;
-
 function setWorkerStrategy() {
-
 	// MV3/本构建：Web Worker 线程没有 DOMParser，feedWorker.js 无法在 worker 中解析
-	// XML/RSS，启用该选项会导致全部更新失败。此处强制走 direct 路径（界面已隐藏该选项）。
-	if (options.useWebWorker) {
-		console.warn("useWebWorker is not supported in this build (no DOMParser in workers); using direct requests.");
-		options.useWebWorker = false;
-	}
-
-	if (options.useWebWorker) {
-		if (!rssllWebWorker) {
-			try {
-				rssllWebWorker = new WebWorker();
-			} catch (e) {
-				console.error("Failed to create WebWorker, falling back to direct requests: " + e);
-			}
-		}
-		if (rssllWebWorker) {
-			xmlHttpRequestManager = undefined;
-			return;
-		}
-	}
+	// XML/RSS，因此统一走 direct 请求路径。
 	if (!xmlHttpRequestManager) {
 		xmlHttpRequestManager = new XMLHttpRequestManager();
-	}
-	if (rssllWebWorker) {
-		rssllWebWorker.terminate();
-		rssllWebWorker = undefined;
 	}
 }
 
 function logMsg(msg) {
 	console.log(msg);
-}
-
-function getContextMenuItem(type, item) {
-	var ctxItem = null;
-	var ctxType = contextMenus[type];
-	if (ctxType) {
-		ctxItem = ctxType[item];
-	}
-	return ctxItem;
 }
 
 function clearRssCache() {
@@ -1971,8 +1912,11 @@ function clearRssCache() {
     feedInfo.feeds.forEach(feed => {
         let isStuck = false;
 
-        // 条件1：updating 长时间未完成（阈值放宽到 5 分钟，避免长超时/代理链被误判）
-        if (feed.updating && feed.updated && now - feed.updated.getTime() > 5 * 60 * 1000) {
+        // 只依据本轮请求开始时间判断卡死，不使用上一次成功更新时间。
+        const configuredTimeout = Math.max(0, Number(feed.networkTimeout || options.defaultTimeout || 0)) * 1000;
+        const stuckThreshold = Math.max(5 * 60 * 1000, configuredTimeout + 60 * 1000);
+        if (feed.updating && feed._loadStartedAt &&
+            now - feed._loadStartedAt > stuckThreshold) {
             isStuck = true;
         }
 
@@ -2002,7 +1946,11 @@ function clearRssCache() {
         if (isStuck) {
             feed.setError(null);                 // 清除错误状态
             feed.expire = new Date(0);           // 强制过期
+            if (feed.updating) {
+                feed._requestGeneration = (feed._requestGeneration || 0) + 1;
+            }
             feed.updating = false;               // 解锁更新状态
+            feed._loadStartedAt = 0;
             if (feed.data) {
                 delete feed.data.txtHash;
                 delete feed.data.moreStories;

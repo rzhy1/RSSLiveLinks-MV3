@@ -138,6 +138,10 @@ async function reinjectContentScript() {
  * MV3: the offscreen document cannot drive browser UI, so it forwards every
  * chrome.action update (badge text/colour, title, icon, popup) here.
  */
+/*
+ * MV3: the offscreen document cannot drive browser UI, so it forwards every
+ * chrome.action update (badge text/colour, title, icon, popup) here.
+ */
 chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
 	if (request && request.type === 'rssll_action') {
 		applyActionUpdate(request);

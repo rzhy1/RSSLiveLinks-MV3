@@ -7,23 +7,22 @@
 // ==================== 1. 辅助函数 ==================================
 // ===================================================================
 
-function hashString(str) {
-  let hash = 0;
-  if (typeof str !== 'string' || str.length === 0) return '0';
-  for (let i = 0, len = str.length; i < len; i++) {
-    const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(16);
+/*
+ * 条目正文只保留前 4096 个字符。
+ * 弹窗 tooltip 最多展示 200 字，但 RSS 的 content:encoded 常常是整篇文章（几十 KB）。
+ * 全文驻留在常驻的 offscreen 文档里会长期占用大量内存，刷新时还会产生大量临时字符串。
+ */
+var MAX_DESCRIPTION_LENGTH = 4096;
+
+function truncateDescription(desc) {
+	if (typeof desc !== 'string') return '';
+	return desc.length > MAX_DESCRIPTION_LENGTH ? desc.substring(0, MAX_DESCRIPTION_LENGTH) : desc;
 }
 
 function localRunRequest(request, data, feed) {
 	data.testing = {feed: feed}
 	runUpdate(1, data);
 }
-
-var xmlNamespace = "http://www.w3.org/XML/1998/namespace";
 
 // ===================================================================
 // ==================== 2. 核心请求与解析逻辑 =======================
@@ -51,7 +50,7 @@ function runUpdate(id, data) {
 		stats: feed.stats,
 		faviconURL: feed.faviconURL
 	};
-	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy);
+	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy, !!data.priority);
 };
 
 function endUpdate (data, changed) {
@@ -59,6 +58,7 @@ function endUpdate (data, changed) {
 	response.changed = changed;
 	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
 	response.usedProxy = !!data.usedProxy;
+	response.requestGeneration = data.requestGeneration;
 	if (data.testing) {
 		var feed = data.testing.feed;
 		feed.handleUpdate(response);
@@ -211,7 +211,7 @@ function getInner(parnt, dflt) {
 function getFeedItemFromXML(itemXML, data) {
 	var newItem = {};
 	var descNode = findDirectChildByLocalName(itemXML, ['description', 'content', 'summary', 'encoded']);
-	newItem.description = descNode ? descNode.textContent : '';
+	newItem.description = truncateDescription(descNode ? descNode.textContent : '');
 	var titleNode = findDirectChildByLocalName(itemXML, ['title']);
 	newItem.title = trim11((titleNode ? titleNode.textContent : '') || "Unknown title") || undefined;
 	var linkNode = findBestLinkNode(itemXML);
@@ -240,7 +240,7 @@ function getFeedItemFromJSON(itemJSON) {
     var newItem = {};
     newItem.title = trim11(itemJSON.title || 'Untitled');
     newItem.url = itemJSON.url || itemJSON.external_url;
-    newItem.description = itemJSON.content_html || itemJSON.content_text || (itemJSON.summary || '');
+    newItem.description = truncateDescription(itemJSON.content_html || itemJSON.content_text || (itemJSON.summary || ''));
     newItem.pubDate = itemJSON.date_published ? createDate(itemJSON.date_published) : new Date();
     newItem.guid = itemJSON.id; 
     if (!newItem.guid) newItem.guid = newItem.url || `gen:no-id|${newItem.title}`;

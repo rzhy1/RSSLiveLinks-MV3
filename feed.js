@@ -32,18 +32,6 @@ var feedDelayTime = 0;
 /* sha256Sync lives in utilities.js */
 
 
-function handleFeedUpdateResponse(id, data, feed) {
-	feed.handleUpdate(data);
-}
-
-function handleFeedUpdateError(id, error, data, feed) {
-	feed.setError(error);
-	// 传输层整体失败：撤销代理偏好，下一轮重新从直连试起
-	feed.preferProxy = false;
-	feed._proxyLoads = 0;
-	feed.endUpdate(false);
-}
-
 function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.ownerWindow = window;
 	this.updated = new Date();
@@ -95,7 +83,34 @@ Feed.prototype.getMaxItems = function() {
 
 Feed.prototype.setMaxItems = function(maxEnts) {
 	this.maxItems = maxEnts;
+	this._trimStoredItems();
 	this._setState()
+}
+
+/*
+ * 条目裁剪：maxItems 只控制展示，原实现会把订阅源返回的所有条目
+ * （含完整正文）都留在内存里。这里在入库后只保留上限的 2 倍，多出的
+ * 条目既不会显示，也不会再被显示（条目本身不落盘），只会白占内存。
+ * maxItems < 0 表示用户显式选择“无限制条目”，保持原行为。
+ */
+Feed.prototype._trimStoredItems = function() {
+	var data = this.data;
+	if (!data || !data.itemGuids || !data.itemsByGuid) return;
+	var max = this.maxItems;
+	if (typeof max !== 'number' || isNaN(max) || max < 0) return;
+	var limit = Math.max(1, max) * 2;
+	var guids = data.itemGuids;
+	if (guids.length <= limit) return;
+	var keptGuids = guids.slice(0, limit);
+	var keptByGuid = {};
+	for (var i = 0; i < keptGuids.length; ++i) {
+		var guid = keptGuids[i];
+		var item = data.itemsByGuid[guid];
+		if (item) keptByGuid[guid] = item;
+	}
+	data.itemGuids = keptGuids;
+	data.itemsByGuid = keptByGuid;
+	this.itemsSize = keptGuids.length;
 }
 
 Feed.prototype.setDefaultTtl = function(ttl) {
@@ -208,20 +223,35 @@ Feed.prototype.setExpireTime = function() {
 	}
 }
 
-Feed.prototype.loadFeed = function(dfltTimeout) {
+Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 
 	if (this.updating) {
-		console.warn("Feed " + this.name + ": Rejecting load request - already loading");
-		// 弹窗副本在发起时会乐观地把 updating 置为 true，而这里可能直接拒绝。
-		// 若不回推一次快照，弹窗里的 "N 个源读取中" 计数将永远无法归零。
-		if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
-			pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(this), isUpdated: false});
+		// 自愈：一次完整尝试最多是 direct + direct(fetch) + 代理三段，
+		// 若请求已经明显超过这个时长仍没有回调，说明它卡在传输层了。
+		// 此时不能再拒绝，否则该订阅会永久停在 updating，手动刷新也会被
+		// 静默忽略（弹窗只能看到旧错误），只有重载扩展才恢复。
+		var myTimeout = (this.networkTimeout > 0 ? this.networkTimeout : parseInt(dfltTimeout, 10)) || 0;
+		var staleAfterMs = Math.max(90000, (myTimeout > 0 ? myTimeout * 3000 : 120000) + 30000);
+		var startedAt = this._loadStartedAt || 0;
+		if (startedAt && (Date.now() - startedAt) < staleAfterMs) {
+			console.warn("Feed " + this.name + ": Rejecting load request - already loading");
+			// 弹窗副本在发起时会乐观地把 updating 置为 true，而这里可能直接拒绝。
+			// 若不回推一次快照，弹窗里的 "N 个源读取中" 计数将永远无法归零。
+			if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
+				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(this, {includeItems: false}), isUpdated: false});
+			}
+			return;
 		}
-		return;
+		console.warn("Feed " + this.name + ": previous load appears stuck, restarting");
+		this._requestGeneration = (this._requestGeneration || 0) + 1;
+		this.updating = false;
+		this._loadStartedAt = 0;
 	}
 
 	this.updating = true;
 	this._loadStartedAt = Date.now();
+	this._requestGeneration = (this._requestGeneration || 0) + 1;
+	this._updatingGeneration = this._requestGeneration;
 
 	if (this.networkTimeout > 0) {
 		dfltTimeout = this.networkTimeout;
@@ -234,13 +264,9 @@ Feed.prototype.loadFeed = function(dfltTimeout) {
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy };
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: !!priority };
 
-	if (!window.rssllWebWorker) {
-		localRunRequest("update_feed", request, this);
-	} else {
-		window.rssllWebWorker.runRequest("update_feed", request, this, handleFeedUpdateResponse, handleFeedUpdateError);
-	}
+	localRunRequest("update_feed", request, this);
 }
 
 //
@@ -255,24 +281,64 @@ Feed.prototype._trackProxyPreference = function(data) {
 }
 
 Feed.prototype.handleUpdate = function(data) {
-	if (data.error) {
-		this.setError(data.error);
-		// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
-		// 避免代理本身故障时该订阅永久无法恢复
-		this.preferProxy = false;
-		this._proxyLoads = 0;
-		this.endUpdate(false);
-	} else if (!data.changed) {
-		this.setError(undefined);
-		this._trackProxyPreference(data);
-		if (data.metadataChanged) {
-			this.applyMetadata(data);
+	if (data.requestGeneration !== undefined &&
+		data.requestGeneration !== (this._requestGeneration || 0)) {
+		console.warn("Ignoring stale feed response:", this.name, data.requestGeneration, "current:", this._requestGeneration);
+		// 过期响应不参与数据合并，但“成功”这个事实必须用于清除错误状态：
+		// 否则会出现请求已经 200、界面却一直红字报错，直到重载扩展。
+		if (!data.error && this.error) {
+			console.warn("Stale but successful response; clearing error state:", this.name);
+			this.setError(undefined);
+			if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
+				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(this, {includeItems: false}), isUpdated: false});
+			}
 		}
-		this.endUpdate(false);
-	} else {
-		this._trackProxyPreference(data);
-		this.populate(data);
-		this.endUpdate(true);
+		// 若这条过期响应正是把 updating 置真的那次请求，必须复位。
+		// 否则该订阅会永久停在 updating 状态，之后手动/自动刷新全部被拒绝，
+		// 只有重新加载扩展才能恢复。
+		if (this._updatingGeneration === data.requestGeneration) {
+			this.updating = false;
+			this._updatingGeneration = null;
+		}
+		return;
+	}
+	try {
+		if (data.error) {
+			this.setError(data.error);
+			// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
+			// 避免代理本身故障时该订阅永久无法恢复
+			this.preferProxy = false;
+			this._proxyLoads = 0;
+			this.endUpdate(false);
+		} else if (!data.changed) {
+			this.setError(undefined);
+			this._trackProxyPreference(data);
+			if (data.metadataChanged) {
+				this.applyMetadata(data);
+			}
+			this.endUpdate(false);
+		} else {
+			this._trackProxyPreference(data);
+			// 成功且内容有变化时同样必须清除错误状态：
+			// 之前这里漏了 setError(undefined)，导致“请求已经 200、界面却一直红字”，
+			// 且不会出现 "Feed recovered" 日志。
+			this.setError(undefined);
+			this.populate(data);
+			this.endUpdate(true);
+		}
+	} catch (e) {
+		// 任何解析/合并异常都不能让 updating 卡在 true
+		console.error("Feed " + this.name + ": handleUpdate failed", e);
+		if (this.updating) {
+			try {
+				this.setError("Update failed: " + (e && e.message ? e.message : e));
+			} catch (e2) { /* setError 自身异常时忽略 */ }
+			try {
+				this.endUpdate(false);
+			} catch (e3) {
+				this.updating = false;
+			}
+		}
 	}
 }
 
@@ -281,6 +347,7 @@ Feed.prototype.endUpdate = function(changed) {
 	//console.warn("Feed " + this.name + ": running endUpdate");
 
 	this.updating = false;
+	this._loadStartedAt = 0;
 	this.updated = new Date();
 	this.setExpireTime();
 
@@ -304,6 +371,11 @@ Feed.prototype.setError = function(errorMsg) {
 
 	var oldError = this.error;
 	this.error = errorMsg;
+	if ((!oldError) && (errorMsg)) {
+		console.warn("Feed error: " + this.name + ": " + errorMsg);
+	} else if (oldError && (!errorMsg)) {
+		console.info("Feed recovered: " + this.name);
+	}
 	if ((!oldError) && (errorMsg) && this.errorStateCallback) {
 		this._fireCallback(this.errorStateCallback);
 	} else if (oldError && (!errorMsg) && this.errorStateCallback) {
@@ -333,7 +405,7 @@ Feed.prototype.populate = function(data) {
 			}
 			imfeed.imageSrc = im.src;
 			if (typeof pushToPopup === 'function' && typeof serializeFeed === 'function') {
-				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(imfeed), isUpdated: false});
+				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(imfeed, {includeItems: false}), isUpdated: false});
 			}
 		}
 	}
@@ -358,6 +430,7 @@ Feed.prototype.populate = function(data) {
 	if (this.itemsSize > this.maxItemsSize) {
 		this.maxItemsSize = this.itemsSize;
 	}
+	this._trimStoredItems();
 	this._setState();
 	this.deletedSeenStates.trim(this.maxItemsSize);
 }
@@ -572,16 +645,6 @@ function DeletedSeenStates () {
 			deletedGuids.unshift(guid);
 			deletedStates[guid] = state;
 		}
-	}
-
-	this.removeDeletedItem = function(guid) {
-		if (deletedStates[guid]) {
-			deletedCount--;
-			var state = deletedStates[guid];
-			delete deletedStates[guid];
-			return state;
-		}
-		return 0;
 	}
 
 	this.trim = function (size) {

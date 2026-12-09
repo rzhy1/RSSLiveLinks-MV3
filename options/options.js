@@ -643,10 +643,6 @@ function addGroup(groupFeed) {
 	addToScrollPane(groupFeed, groups, rowSelected, feedGroups.length - 1, doubleClickGroup);
 }
 
-function setErrorStatus(stat) {
-	updateStatus(stat);
-}
-
 function modifyFeed() {
 	var feedRow = subscribed.getElementsByClassName("selectedRowDiv")[0];
 	doModify(feedRow);
