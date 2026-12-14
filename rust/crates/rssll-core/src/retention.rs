@@ -8,6 +8,7 @@ pub struct TrimmedFeedItems {
     pub item_guids: Vec<String>,
     pub items_by_guid: Value,
     pub items_size: usize,
+    pub trimmed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16,6 +17,7 @@ pub struct TrimmedDeletedStates {
     pub deleted_guids: Vec<String>,
     pub deleted_states: Value,
     pub deleted_count: usize,
+    pub trimmed: bool,
 }
 
 pub fn trim_feed_items(
@@ -29,6 +31,7 @@ pub fn trim_feed_items(
             item_guids: item_guids.to_vec(),
             items_by_guid: Value::Object(original_map),
             items_size: item_guids.len(),
+            trimmed: false,
         };
     }
     let limit = (max_items.max(1.0) * 2.0).floor() as usize;
@@ -68,6 +71,7 @@ pub fn trim_deleted_states(
             deleted_guids: deleted_guids.to_vec(),
             deleted_states: Value::Object(states),
             deleted_count,
+            trimmed: false,
         };
     }
     let mut kept_guids = Vec::new();
@@ -91,6 +95,7 @@ pub fn trim_deleted_states(
         deleted_guids: kept_guids,
         deleted_states: Value::Object(kept_states),
         deleted_count,
+        trimmed: true,
     }
 }
 
