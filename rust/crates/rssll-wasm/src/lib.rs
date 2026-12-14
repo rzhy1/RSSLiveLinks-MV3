@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{diff_items, parse_feed, FeedItem};
+use rssll_core::{diff_items, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
@@ -40,6 +40,18 @@ pub fn diff_items_json(
     serde_json::to_string(&diff).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+
+
+/// Produces bookmark create/move/update/delete operations; JS executes Chrome APIs.
+#[wasm_bindgen]
+pub fn plan_bookmark_updates_json(items_json: &str, bookmarks_json: &str) -> Result<String, JsValue> {
+    let items: Vec<BookmarkItem> = serde_json::from_str(items_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let bookmarks: Vec<BookmarkNode> = serde_json::from_str(bookmarks_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let plan = plan_bookmark_updates(&items, &bookmarks);
+    serde_json::to_string(&plan).map_err(|error| JsValue::from_str(&error.to_string()))
+}
 
 /// Recomputes unread/unseen counters from the persisted GUID and seen-state maps.
 #[wasm_bindgen]
@@ -119,6 +131,17 @@ mod tests {
         assert_eq!(core_version(), "0.1.0");
     }
 
+
+
+    #[test]
+    fn bookmark_plan_is_available_to_javascript() {
+        let plan = super::plan_bookmark_updates_json(
+            r#"[{"bookmarkId":"a","modified":true,"title":"A"}]"#,
+            r#"[{"id":"a","title":"Old"}]"#,
+        ).unwrap();
+        assert!(plan.contains("\"toDo\":1"));
+        assert!(plan.contains("\"kind\":\"update\""));
+    }
 
     #[test]
     fn state_helpers_are_exposed_to_javascript() {
