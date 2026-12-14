@@ -127,10 +127,10 @@ fn parse_xml_feed(
         .map(|value| resolve_url(&value, feed_url))
         .or_else(|| Some(root_url_legacy(feed_url)));
 
-    let feed_title = direct_child(feed_root, &["title"])
-        .map(text_content)
-        .map(|value| trim11(&value))
-        .filter(|value| !value.is_empty());
+    let feed_title = direct_child(feed_root, &["title"]).map(|node| {
+        let value = text_content(node);
+        if value.is_empty() { "Unknown Feed".to_owned() } else { trim11(&value) }
+    });
 
     let mut icon = feed_icon_url(feed_root, feed_url)
         .or_else(|| feed_icon_url(document_root, feed_url))
@@ -153,10 +153,13 @@ fn parse_xml_feed(
         let description = direct_child(node, &["description", "content", "summary", "encoded"])
             .map(text_content)
             .unwrap_or_default();
-        let title = direct_child(node, &["title"])
-            .map(text_content)
-            .map(|value| trim11(&value))
-            .filter(|value| !value.is_empty());
+        let title = match direct_child(node, &["title"]).map(text_content) {
+            Some(value) if !value.is_empty() => {
+                let value = trim11(&value);
+                if value.is_empty() { None } else { Some(value) }
+            }
+            _ => Some("Unknown title".to_owned()),
+        };
         let url = best_link(node)
             .map(|link| {
                 link.attribute("href")
