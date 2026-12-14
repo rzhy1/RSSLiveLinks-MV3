@@ -62,8 +62,6 @@ pub fn normalize_url_wasm(value: &str) -> String {
 
 
 #[wasm_bindgen]
-
-#[wasm_bindgen]
 pub fn add_deleted_state_json(
     deleted_guids_json: &str,
     deleted_states_json: &str,
@@ -92,6 +90,7 @@ pub fn merge_seen_states_json(
     serde_json::to_string(&merged).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+#[wasm_bindgen]
 pub fn trim_feed_items_json(
     item_guids_json: &str,
     items_by_guid_json: &str,
