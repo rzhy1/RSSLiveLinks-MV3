@@ -138,7 +138,7 @@ mod tests {
             None,
         ).unwrap();
         assert!(parsed.contains("\"feedTitle\":\"Example\""));
-        let diff = diff_items_json("[]", "{}", r#"[{"guid":"one","title":"One","description":""}]"#, 0).unwrap();
+        let diff = diff_items_json("[]", "{}", r#"[{"guid":"one","title":"One","description":""}]"#, 0.0).unwrap();
         assert!(diff.contains("\"additions\":1"));
     }
 }
