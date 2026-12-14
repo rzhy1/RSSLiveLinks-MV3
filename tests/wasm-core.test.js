@@ -186,6 +186,7 @@ test('Feed JavaScript adapter uses real WASM for retention and seen-state transi
     Number,
     String,
     Boolean,
+    URL,
     parseInt,
     isNaN,
     setTimeout,
