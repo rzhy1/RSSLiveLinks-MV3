@@ -80,10 +80,11 @@ function runDiff(size, descLen) {
     const data = makeData(oldItems);
     legacy.processItems(data, newItems.map(x => ({ ...x })));
   }, rounds);
-  const guidsJson = JSON.stringify(oldItems.map(x => x.guid));
-  const oldMapJson = JSON.stringify(Object.fromEntries(oldItems.map(x => [x.guid, x])));
-  const newItemsJson = JSON.stringify(newItems);
   const rust = measure(() => {
+    // Include the complete JS-to-WASM boundary cost on every iteration.
+    const guidsJson = JSON.stringify(oldItems.map(x => x.guid));
+    const oldMapJson = JSON.stringify(Object.fromEntries(oldItems.map(x => [x.guid, x])));
+    const newItemsJson = JSON.stringify(newItems);
     const output = wasm.diff_items_json(guidsJson, oldMapJson, newItemsJson, 7);
     JSON.parse(output);
   }, rounds);
