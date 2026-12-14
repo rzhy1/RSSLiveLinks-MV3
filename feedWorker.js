@@ -375,44 +375,19 @@ function contentFingerprint(item) {
 }
 
 function processItems(data, newItems) {
-    var response = data.response;
-    var feed = data.feed;
-    var responseFeed = response.feed;
-    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-    if (rust && typeof rust.diff_items_json === 'function') {
-        var rustDiff = JSON.parse(rust.diff_items_json(
-            JSON.stringify(feed.itemGuids || []),
-            JSON.stringify(feed.itemsByGuid || {}),
-            JSON.stringify(newItems || []),
-            Number(responseFeed.updateCycleId) || 0
-        ));
-        responseFeed.updateCycleId = rustDiff.updateCycleId;
-        responseFeed.stats = rustDiff.stats;
-        if (rustDiff.changed) {
-            responseFeed.itemsByGuid = rustDiff.itemsByGuid;
-            // Preserve the in-memory Date contract expected by sortFeedItems and UI code.
-            Object.keys(responseFeed.itemsByGuid).forEach(function (guid) {
-                var item = responseFeed.itemsByGuid[guid];
-                if (item && item.pubDate) item.pubDate = createDate(item.pubDate);
-            });
-            responseFeed.itemGuids = rustDiff.itemGuids;
-            responseFeed.deletedItems = rustDiff.deletedItems;
-        } else {
-            response.metadataChanged = true;
-        }
-        return !!rustDiff.changed;
-    }
-    responseFeed.updateCycleId++;
+	var response = data.response;
+	var feed = data.feed;
+	var responseFeed = response.feed;
+	responseFeed.updateCycleId++;
 
 	var newItemGuids = [];
 	var newItemsByGuid = {};
 	var additions = 0, deletions = 0, mods = 0, moves = 0;
 
-	newItems.forEach(newItem => {
+	(newItems || []).forEach(function(newItem) {
 		if (!newItem.guid) return;
 		if (newItemsByGuid[newItem.guid]) {
 			// 第一条保留原始 GUID；后续同 GUID 条目按内容指纹区分。
-			// 先与原始 GUID 对应的首条内容比较，避免首条内容再次出现时被重复插入。
 			var fingerprint = contentFingerprint(newItem);
 			if (contentFingerprint(newItemsByGuid[newItem.guid]) === fingerprint) return;
 			var discriminatedGuid = newItem.guid + '#' + fingerprint;
@@ -426,36 +401,32 @@ function processItems(data, newItems) {
 				newItem.modified = true;
 			}
 		} else {
-			++additions;
+			additions++;
 			newItem.added = true;
 		}
 		newItemGuids.push(newItem.guid);
 		newItemsByGuid[newItem.guid] = newItem;
 	});
 
-    var newGuidsSet = new Set(newItemGuids);
-    var newDeletedItems = [];
-	feed.itemGuids.forEach(oldGuid => {
+	var newGuidsSet = new Set(newItemGuids);
+	var newDeletedItems = [];
+	(feed.itemGuids || []).forEach(function(oldGuid) {
 		if (!newGuidsSet.has(oldGuid)) {
 			deletions++;
 			newDeletedItems.push(oldGuid);
 		}
 	});
 
-    // 为了稳定性和简化，不检测条目的“移动”(moves)。
-    moves = 0;
-
-	var changed = (additions > 0 || deletions > 0 || mods > 0);
+	// 与原版一致：不计算条目移动；只有内容/增删变化才替换条目集合。
+	moves = 0;
+	var changed = additions > 0 || deletions > 0 || mods > 0;
 	if (changed) {
 		responseFeed.itemsByGuid = newItemsByGuid;
 		responseFeed.itemGuids = newItemGuids;
 		responseFeed.deletedItems = newDeletedItems;
 	} else {
-		// 条目未变，但能走到这里说明 Feed 原始文本已变（txtHash 不同）。
-		// 标记为“仅元数据变化”，让主线程提交标题 / 主页 / TTL / 哈希，
-		// 否则这些元数据会随 changed === false 一起被丢弃。
 		response.metadataChanged = true;
 	}
-	responseFeed.stats = {additions, deletions, moves, mods};
+	responseFeed.stats = {additions: additions, deletions: deletions, moves: moves, mods: mods};
 	return changed;
 }
