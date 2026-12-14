@@ -136,6 +136,28 @@ test('WASM bookmark planner matches create/move/update/delete semantics', () => 
   ]);
 });
 
+
+test('WASM retention keeps newest Feed items and unique deleted seen states', () => {
+  const itemGuids = ['a', 'b', 'c', 'd', 'e'];
+  const items = Object.fromEntries(itemGuids.map(guid => [guid, { guid }]));
+  const trimmed = JSON.parse(wasm.trim_feed_items_json(
+    JSON.stringify(itemGuids), JSON.stringify(items), 2
+  ));
+  assert.deepEqual(trimmed.itemGuids, ['a', 'b', 'c', 'd']);
+  assert.equal(trimmed.itemsSize, 4);
+  assert.equal(Object.hasOwn(trimmed.itemsByGuid, 'e'), false);
+
+  const deleted = JSON.parse(wasm.trim_deleted_states_json(
+    JSON.stringify(['a', 'a', 'b', 'missing', 'c']),
+    JSON.stringify({ a: 1, b: 2, c: 1 }),
+    3,
+    2
+  ));
+  assert.deepEqual(deleted.deletedGuids, ['a', 'b']);
+  assert.deepEqual(deleted.deletedStates, { a: 1, b: 2 });
+  assert.equal(deleted.deletedCount, 2);
+});
+
 test('WASM Feed state helpers preserve seen/read counters and retry decisions', () => {
   const counts = JSON.parse(wasm.count_seen_states_json(
     JSON.stringify(['new', 'seen', 'read']),
