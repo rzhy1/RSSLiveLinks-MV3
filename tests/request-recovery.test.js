@@ -170,7 +170,7 @@ for (const status of [404, 410, 429]) {
     });
     assert.match(failure, new RegExp('HTTP ' + status));
     assert.equal(requests.length, 1);
-    assert.match(requests[0].url, /^https:\\/\\/example\\.com\\//);
+    assert.ok(requests[0].url.startsWith('https://example.com/'));
   });
 }
 
