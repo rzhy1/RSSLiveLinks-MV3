@@ -143,3 +143,38 @@ node --test tests/*.test.js
 2. 重复 GUID 下与首条记录内容相同的条目，是否应当视为重复并丢弃。
 
 除此之外，Rust Core 首批模块建议冻结为：`feed_model`、`item_model`、`source_hash`、`item_fingerprint`、`item_diff`、`feed_parser`。网络执行、浏览器 API、DOM、存储适配不放入 Core。
+
+## 9. 第二阶段 Rust/WASM 实现状态
+
+对应迁移分支：`rust-migration/phase-1-audit`。
+
+### 已实现的 Rust Core
+
+- `source_hash`：与旧 `sha256Sync` 的 `sync_<hex>_<length>` 输出保持 UTF-16 code-unit 及 32 位溢出兼容。
+- `parser`：RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed；支持命名空间 local name、CDATA、相对链接、裸 `&` 修复、Feed 图标和元数据提取。
+- `diff`：FNV-1a UTF-16 内容指纹、重复 GUID 处理、新增/删除/修改统计、metadata-only 更新语义。
+- `state`：未读/未看计数、已看/已读状态迁移、TTL 到期时间、失败重试退避、卡住请求阈值、generation 和代理优先策略。
+
+### WASM/扩展接入
+
+- `rssll-wasm` 暴露 JSON 边界接口，避免 JS/Rust 对复杂对象布局产生 ABI 耦合。
+- `rust-loader.js` 在 Offscreen 页面异步初始化本地 WASM。
+- `feedWorker.js` 在 WASM 就绪时调用 Rust 解析、哈希和差异计算；不可用时保留原 JS 路径。
+- `feed.js` 已将纯计数、状态迁移、TTL、重试、generation 和代理策略接入 WASM；浏览器回调、时间对象、DOM、存储和网络执行仍由 JS 管理。
+- Manifest 扩展页 CSP 已增加 `wasm-unsafe-eval`，并保留 MV3 本地脚本限制。
+- `build-rust-wasm.cmd` 可在 Windows 上生成 `wasm/rssll_wasm.js` 与 `wasm/rssll_wasm_bg.wasm`。
+- Rust CI 上传 `rssll-wasm-extension-assets` Artifact，包含扩展运行所需的本地 WASM/JS 文件。
+
+### 自动化验证现状
+
+- Rust Core 单元测试覆盖解析、哈希、指纹、差异、Seen/Read、TTL、失败退避、代理周期。
+- WASM 已在 Node.js 中实际执行（不只是编译），覆盖 RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed、哈希、条目差异和状态策略。
+- 原有 Node 请求生命周期测试仍单独运行。
+- Edge/Chrome 实际扩展加载、Offscreen 重启、历史存储兼容和大量真实订阅源回归仍是待验收项。
+
+### 仍需谨慎处理
+
+1. JS 与 Rust 对日期、Unicode 空白、异常 URL、XML 解析错误的边界行为仍需扩大真实样本对照。
+2. Feed/Item 运行时对象仍由 JS 持有；当前迁移的是纯数据计算核心，不是把 MV3 浏览器 API 或 DOM 移入 WASM。
+3. 当前 `wasm/` 运行文件由构建脚本/CI Artifact 生成，不直接提交编译产物。直接从源码目录加载扩展时若未先构建 WASM，会自动走 JS 兼容路径。
+4. 未完成书签同步、OPML、设置导入导出、存储格式和 UI 层迁移前，不应把本次迁移标记为完整结束。
