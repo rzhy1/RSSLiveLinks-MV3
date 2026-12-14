@@ -174,7 +174,7 @@ node --test tests/*.test.js
 ### 自动化验证现状
 
 - Rust Core 单元测试覆盖解析、哈希、指纹、差异、Seen/Read、TTL、失败退避、代理周期、书签计划、Feed 发现和配置处理。
-- WASM 已在 Node.js 中实际执行（不只是编译），覆盖 RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed、哈希、条目差异、书签计划、Feed 发现、配置处理和状态策略。最新 CI：Rust Core 33 项、WASM adapter 9 项、Node WASM 10 项测试全部通过。
+- WASM 已在 Node.js 中实际执行（不只是编译），覆盖 RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed、哈希、条目差异、书签计划、Feed 发现、配置处理和状态策略。最新 CI：Rust Core 33 项、WASM adapter 9 项、Node WASM 11 项测试全部通过，其中包含真实 Feed JS 适配器调用已编译 WASM 的集成测试。
 - 原有 Node 请求生命周期测试仍单独运行。
 - Edge/Chrome 实际扩展加载、Offscreen 重启、历史存储兼容和大量真实订阅源回归仍是待验收项。
 
