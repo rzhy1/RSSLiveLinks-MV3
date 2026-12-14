@@ -10,7 +10,7 @@ This branch is the pre-Rust implementation at `a4ba8ec927b49dec095ca4e94e97f0860
 4. Open `edge://inspect/#pages`, inspect this extension's `background.html` Offscreen document.
 5. In its DevTools Console run `localStorage.setItem("RSSLL_BENCHMARK", "1"); location.reload();`.
 6. After the Offscreen page reloads, verify `RSSLLBench.status()` reports `enabled: true`.
-7. Trigger the same full refresh workload as the candidate build. Export the report with `copy(RSSLLBench.export())`.
+7. Open the extension popup and click the global “refresh all feeds” control to trigger the same full-refresh workload as the other build. Export the report with `copy(RSSLLBench.export())`.
 8. Record Edge process memory with Task Manager (`Shift+Esc`) before, during and after refresh. Repeat at least 10 hot refreshes and one cold-start refresh.
 
 The probe reports refresh-cycle elapsed time, feed count, per-feed network wait, parse time, diff time, worker total time and Offscreen JS heap before/after. It is disabled unless the localStorage switch is enabled.
