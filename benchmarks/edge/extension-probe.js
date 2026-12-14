@@ -1,0 +1,107 @@
+(function (global) {
+  "use strict";
+  var runs = [];
+  var activeCycle = null;
+  var requests = new Map();
+  var feeds = new Map();
+
+  function enabled() {
+    try { return global.localStorage.getItem("RSSLL_BENCHMARK") === "1"; }
+    catch (_) { return false; }
+  }
+
+  function memory() {
+    var m = global.performance && global.performance.memory;
+    if (!m) return null;
+    return {
+      used_mb: +(m.usedJSHeapSize / 1048576).toFixed(2),
+      total_mb: +(m.totalJSHeapSize / 1048576).toFixed(2),
+      limit_mb: +(m.jsHeapSizeLimit / 1048576).toFixed(0)
+    };
+  }
+
+  function beginCycle(items) {
+    if (!enabled() || !items || !items.length) return;
+    activeCycle = {
+      started_at: new Date().toISOString(),
+      start_ms: performance.now(),
+      expected: items.length,
+      completed: 0,
+      memory_before: memory(),
+      feeds: []
+    };
+    feeds.clear();
+    items.forEach(function (item) {
+      feeds.set(item.url, { url: item.url, name: item.name, phases: {} });
+    });
+    console.info("[RSSLL_BENCH] cycle started", items.length, "feeds");
+  }
+
+  function beginRequest(url) {
+    if (!enabled()) return;
+    requests.set(url, performance.now());
+    var item = feeds.get(url);
+    if (item) item.request_started = performance.now();
+  }
+
+  function responseReceived(url) {
+    if (!enabled()) return;
+    var start = requests.get(url);
+    var item = feeds.get(url);
+    if (item && start !== undefined) item.phases.network_wait_ms = +(performance.now() - start).toFixed(2);
+  }
+
+  function recordPhase(url, name, duration) {
+    if (!enabled()) return;
+    var item = feeds.get(url);
+    if (item) item.phases[name] = +duration.toFixed(2);
+  }
+
+  function finishRequest(url, details) {
+    if (!enabled()) return;
+    var item = feeds.get(url);
+    if (item) {
+      var start = requests.get(url);
+      if (start !== undefined) item.phases.worker_total_ms = +(performance.now() - start).toFixed(2);
+      item.changed = !!(details && details.changed);
+      item.error = details && details.error ? String(details.error).slice(0, 240) : null;
+    }
+    requests.delete(url);
+  }
+
+  function completeFeed(url) {
+    if (!enabled() || !activeCycle) return;
+    var item = feeds.get(url);
+    if (item && !item.completed) {
+      item.completed = true;
+      activeCycle.completed++;
+      activeCycle.feeds.push(item);
+    }
+    if (activeCycle.completed >= activeCycle.expected) {
+      var report = {
+        started_at: activeCycle.started_at,
+        feed_count: activeCycle.expected,
+        elapsed_ms: +(performance.now() - activeCycle.start_ms).toFixed(2),
+        memory_before: activeCycle.memory_before,
+        memory_after: memory(),
+        feeds: activeCycle.feeds
+      };
+      runs.push(report);
+      console.info("[RSSLL_BENCH] cycle complete", JSON.stringify(report));
+      activeCycle = null;
+    }
+  }
+
+  global.RSSLLBench = {
+    enabled: enabled,
+    beginCycle: beginCycle,
+    beginRequest: beginRequest,
+    responseReceived: responseReceived,
+    recordPhase: recordPhase,
+    finishRequest: finishRequest,
+    completeFeed: completeFeed,
+    export: function () { return JSON.stringify(runs, null, 2); },
+    clear: function () { runs.length = 0; },
+    status: function () { return { enabled: enabled(), active: !!activeCycle, completedRuns: runs.length }; }
+  };
+})(window);
