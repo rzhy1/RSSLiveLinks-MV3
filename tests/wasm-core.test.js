@@ -145,6 +145,7 @@ test('WASM retention keeps newest Feed items and unique deleted seen states', ()
   ));
   assert.deepEqual(trimmed.itemGuids, ['a', 'b', 'c', 'd']);
   assert.equal(trimmed.itemsSize, 4);
+  assert.equal(trimmed.trimmed, true);
   assert.equal(Object.hasOwn(trimmed.itemsByGuid, 'e'), false);
 
   const deleted = JSON.parse(wasm.trim_deleted_states_json(
@@ -156,6 +157,9 @@ test('WASM retention keeps newest Feed items and unique deleted seen states', ()
   assert.deepEqual(deleted.deletedGuids, ['a', 'b']);
   assert.deepEqual(deleted.deletedStates, { a: 1, b: 2 });
   assert.equal(deleted.deletedCount, 2);
+  assert.equal(deleted.trimmed, true);
+  const unchanged = JSON.parse(wasm.trim_feed_items_json('["a"]', '{"a":{}}', -1));
+  assert.equal(unchanged.trimmed, false);
 });
 
 test('WASM Feed state helpers preserve seen/read counters and retry decisions', () => {
