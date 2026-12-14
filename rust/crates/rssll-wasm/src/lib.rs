@@ -60,6 +60,36 @@ pub fn normalize_url_wasm(value: &str) -> String {
 
 
 
+
+#[wasm_bindgen]
+pub fn trim_feed_items_json(
+    item_guids_json: &str,
+    items_by_guid_json: &str,
+    max_items: f64,
+) -> Result<String, JsValue> {
+    let guids: Vec<String> = serde_json::from_str(item_guids_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let items: serde_json::Value = serde_json::from_str(items_by_guid_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let trimmed = trim_feed_items(&guids, &items, max_items);
+    serde_json::to_string(&trimmed).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn trim_deleted_states_json(
+    deleted_guids_json: &str,
+    deleted_states_json: &str,
+    deleted_count: u32,
+    size: f64,
+) -> Result<String, JsValue> {
+    let guids: Vec<String> = serde_json::from_str(deleted_guids_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let states: serde_json::Value = serde_json::from_str(deleted_states_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let trimmed = trim_deleted_states(&guids, &states, deleted_count as usize, size);
+    serde_json::to_string(&trimmed).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 /// Normalizes replacement settings and seen-state data; JS retains persistence and callbacks.
 #[wasm_bindgen]
 pub fn replace_config_plan_json(incoming_config_json: &str) -> Result<String, JsValue> {
@@ -183,6 +213,24 @@ mod tests {
 
 
 
+
+
+    #[test]
+    fn retention_helpers_are_exposed_to_javascript() {
+        let trimmed = super::trim_feed_items_json(
+            r#"["a","b","c"]"#,
+            r#"{"a":{},"b":{},"c":{}}"#,
+            1.0,
+        ).unwrap();
+        assert!(trimmed.contains("\"itemsSize\":2"));
+        let deleted = super::trim_deleted_states_json(
+            r#"["a","a","b"]"#,
+            r#"{"a":1,"b":2}"#,
+            2,
+            1.0,
+        ).unwrap();
+        assert!(deleted.contains("\"deletedCount\":1"));
+    }
 
     #[test]
     fn replacement_config_normalizer_is_available_to_javascript() {
