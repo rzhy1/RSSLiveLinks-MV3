@@ -28,3 +28,12 @@ jobs:
           node --check benchmarks/edge/extension-probe.js
           test -f manifest.json
           test -f background.html
+      - name: Package instrumented legacy extension
+        run: zip -qr rssll-js-baseline.zip . -x ".git/*"
+      - name: Upload legacy JS baseline package
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssll-js-baseline-extension
+          path: rssll-js-baseline.zip
+          if-no-files-found: error
+          retention-days: 30
