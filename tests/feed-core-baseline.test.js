@@ -136,3 +136,19 @@ test('changed item content is counted as a modification, not a new item', () => 
   assert.equal(data.response.feed.stats.mods, 1);
   assert.equal(data.response.feed.itemsByGuid['stable-id'].modified, true);
 });
+
+
+test('item diff drops repeated copies of the first item sharing a GUID', () => {
+  const core = loadCore();
+  const first = { guid: 'shared', title: 'A', url: '/a', description: 'one' };
+  const second = { guid: 'shared', title: 'B', url: '/b', description: 'two' };
+  const data = makeData([]);
+
+  core.processItems(data, [first, second, { ...first }, { ...second }]);
+
+  assert.deepEqual(Array.from(data.response.feed.itemGuids), [
+    'shared',
+    'shared#' + core.contentFingerprint(second)
+  ]);
+  assert.equal(data.response.feed.stats.additions, 2);
+});
