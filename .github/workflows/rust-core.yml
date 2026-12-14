@@ -78,8 +78,11 @@ jobs:
           mkdir -p package/wasm
           git archive HEAD | tar -x -C package
           cp wasm/* package/wasm/
+          test -f package/manifest.json
+          test -f package/wasm/rssll_wasm.js
+          test -f package/wasm/rssll_wasm_bg.wasm
           (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)
-      - name: Upload generated extension WASM assets
+          unzip -t rss-live-links-mv3-rust-wasm.zip      - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
         with:
           name: rssll-wasm-extension-assets
