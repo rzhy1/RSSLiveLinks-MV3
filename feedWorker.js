@@ -161,6 +161,7 @@ function handleResponseLegacy(data, doc, txt) {
 			}
 
 			// 只转义 CDATA 之外的裸 &，避免破坏 <![CDATA[...]]> 内的 URL 参数与原文
+			data.__rssllParseStarted = performance.now();
 			const cleanedTxt = cleaned.replace(
 				/<!\[CDATA\[[\s\S]*?\]\]>|&(?!lt;|gt;|amp;|apos;|quot;|#\d+;|#x[\da-f]+;)/gi,
 				m => (m.charCodeAt(0) === 60 ? m : '&amp;')
