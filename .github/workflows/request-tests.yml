@@ -2,7 +2,7 @@ name: Request lifecycle tests
 
 on:
   push:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", "rust-migration/**"]
   pull_request:
     branches: [main]
 
