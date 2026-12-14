@@ -1130,12 +1130,20 @@ function moreStories(evt) {
 		showUrl(evt.currentTarget.link, false, false);
 }
 
+function beginBenchCycleForFeeds(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    bgBridge.send('beginBenchCycle', [items.filter(Boolean).map(function(feed) {
+        return {url: feed.url, name: feed.name};
+    })]);
+}
+
 function reloadAllFeeds() {
     console.log("Manual refresh triggered. Resetting all feed 'updating' states.");
     loadingActive = false;
     loadingTotal = 0;
 
     var len = feeds.length;
+    beginBenchCycleForFeeds(feeds);
     for (var i = 0; i < len; ++i) {
         var feed = feeds[i];
         
@@ -1152,6 +1160,7 @@ function reloadAllFeeds() {
 }
 
 function reloadGroup(group) {
+	beginBenchCycleForFeeds(group.feeds);
 	loadingActive = false;
 	loadingTotal = 0;
 	for (i in group.feeds) {
@@ -1173,6 +1182,7 @@ function reloadFeedEvent(evt) {
 }
 
 function reloadFeed(feed) {
+	beginBenchCycleForFeeds([feed]);
 	internalUpdateFeed(feed)
 	setLoadingMsg();
 }
