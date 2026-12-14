@@ -130,41 +130,31 @@ test('item diff assigns deterministic fingerprint suffixes to duplicate GUID ent
 });
 
 
-test('Rust item diff restores Date objects expected by the existing Feed UI', () => {
+test('item diff stays in JavaScript and never serializes full feed state through WASM', () => {
   const core = loadCore();
+  let wasmCalls = 0;
   core.window = {
     RSSLLRust: {
-      diff_items_json: () => JSON.stringify({
-        changed: true,
-        metadataChanged: false,
-        updateCycleId: 8,
-        itemGuids: ['rust-item'],
-        itemsByGuid: {
-          'rust-item': {
-            guid: 'rust-item',
-            title: 'Rust item',
-            description: '',
-            pubDate: '2025-12-01T10:00:00.000Z'
-          }
-        },
-        deletedItems: [],
-        stats: { additions: 1, deletions: 0, moves: 0, mods: 0 }
-      })
+      diff_items_json: () => {
+        wasmCalls++;
+        throw new Error('WASM diff must not be called');
+      }
     }
   };
-  const data = makeData();
+  const data = makeData([{ guid: 'old', title: 'Old', url: '', description: '' }]);
   const changed = core.processItems(data, [{
-    guid: 'rust-item',
-    title: 'Rust item',
+    guid: 'new',
+    title: 'New',
+    url: 'https://example.com/new',
     description: '',
     pubDate: new Date('2025-12-01T10:00:00.000Z')
   }]);
   assert.equal(changed, true);
-  assert.ok(data.response.feed.itemsByGuid['rust-item'].pubDate instanceof Date);
-  assert.equal(
-    data.response.feed.itemsByGuid['rust-item'].pubDate.toISOString(),
-    '2025-12-01T10:00:00.000Z'
-  );
+  assert.equal(wasmCalls, 0);
+  assert.deepEqual(Array.from(data.response.feed.itemGuids), ['new']);
+  assert.equal(data.response.feed.stats.additions, 1);
+  assert.equal(data.response.feed.stats.deletions, 1);
+  assert.ok(data.response.feed.itemsByGuid.new.pubDate instanceof Date);
 });
 
 test('unchanged items with a changed source hash are reported as metadata-only changes', () => {
