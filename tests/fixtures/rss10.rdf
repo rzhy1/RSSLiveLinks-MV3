@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns="http://purl.org/rss/1.0/"
+  xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://example.com/rss10">
+    <title>RSS 1.0 fixture</title>
+    <link>https://example.com/</link>
+    <description>RDF-based RSS fixture</description>
+  </channel>
+  <image rdf:resource="https://example.com/icon.png"/>
+  <item rdf:about="https://example.com/posts/rdf">
+    <title>RDF item</title>
+    <link>https://example.com/posts/rdf</link>
+    <dc:date>2025-12-02T10:00:00Z</dc:date>
+    <description>RDF description</description>
+  </item>
+</rdf:RDF>
