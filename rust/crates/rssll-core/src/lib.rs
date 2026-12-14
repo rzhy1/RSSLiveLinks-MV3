@@ -1,6 +1,7 @@
 //! Platform-independent logic shared by native tests and the browser WASM adapter.
 
 pub mod bookmarks;
+pub mod config;
 pub mod diff;
 pub mod discovery;
 pub mod model;
@@ -8,6 +9,7 @@ pub mod parser;
 pub mod state;
 
 pub use bookmarks::{plan_bookmark_updates, BookmarkAction, BookmarkItem, BookmarkNode, BookmarkPlan};
+pub use config::{merge_config_plan, ConfigMergePlan};
 pub use diff::{content_fingerprint, diff_items};
 pub use discovery::{detect_content_format, is_likely_feed_content, normalize_url};
 pub use model::{FeedItem, FeedMetadata, ItemDiff, ItemDiffStats, ParsedFeed};
