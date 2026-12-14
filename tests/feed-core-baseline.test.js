@@ -28,6 +28,41 @@ function loadCore() {
   return context;
 }
 
+
+function loadFeedModel() {
+  const window = {
+    RSSLLRust: {
+      count_seen_states_json() {
+        throw new Error('WASM counter should not be used for visible-item state');
+      },
+      trim_feed_items_json() {
+        throw new Error('WASM retention should not serialize the full item map');
+      }
+    }
+  };
+  const context = {
+    console,
+    Date,
+    URL,
+    Set,
+    Math,
+    JSON,
+    parseInt,
+    isNaN,
+    window,
+    setTimeout
+  };
+  vm.createContext(context);
+  for (const file of ['utilities.js', 'feed.js']) {
+    vm.runInContext(
+      fs.readFileSync(path.join(root, file), 'utf8'),
+      context,
+      { filename: file }
+    );
+  }
+  return context;
+}
+
 function makeData(oldItems = []) {
   const itemsByGuid = Object.fromEntries(oldItems.map(item => [item.guid, item]));
   return {
@@ -189,4 +224,42 @@ test('item diff drops repeated copies of the first item sharing a GUID', () => {
     'shared#' + core.contentFingerprint(second)
   ]);
   assert.equal(data.response.feed.stats.additions, 2);
+});
+
+
+test('Feed unread counters only include the currently displayed item limit', () => {
+  const core = loadFeedModel();
+  const feed = Object.create(core.Feed.prototype);
+  feed.ownerWindow = core.window;
+  feed.maxItems = 3;
+  feed.itemsSize = 8;
+  feed.data = {
+    itemGuids: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+    itemsByGuid: {}
+  };
+  feed._seenStates = {
+    a: 2, b: 2, c: 2,
+    d: 0, e: 0, f: 0, g: 0, h: 0
+  };
+  feed._unseenCount = 5;
+  feed._unreadCount = 5;
+
+  feed._setState();
+
+  assert.equal(feed.getUnreadCount(), 0);
+  assert.equal(feed.getUnseenCount(), 0);
+});
+
+test('Feed item retention avoids serializing the full map through WASM when no trim is needed', () => {
+  const core = loadFeedModel();
+  const feed = Object.create(core.Feed.prototype);
+  feed.maxItems = 3;
+  feed.itemsSize = 3;
+  feed.data = {
+    itemGuids: ['a', 'b', 'c'],
+    itemsByGuid: { a: { guid: 'a' }, b: { guid: 'b' }, c: { guid: 'c' } }
+  };
+
+  assert.doesNotThrow(() => feed._trimStoredItems());
+  assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c']);
 });
