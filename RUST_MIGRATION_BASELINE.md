@@ -154,6 +154,8 @@ node --test tests/*.test.js
 - `parser`：RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed；支持命名空间 local name、CDATA、相对链接、裸 `&` 修复、Feed 图标和元数据提取。
 - `diff`：FNV-1a UTF-16 内容指纹、重复 GUID 处理、新增/删除/修改统计、metadata-only 更新语义。
 - `state`：未读/未看计数、已看/已读状态迁移、TTL 到期时间、失败重试退避、卡住请求阈值、generation 和代理优先策略。
+- `bookmarks`：纯书签同步计划，生成 create/move/update/delete 动作及待执行数量。
+- `discovery`：Feed 类型检测、宽松 Feed 内容判定和订阅 URL 归一化。
 
 ### WASM/扩展接入
 
@@ -161,6 +163,8 @@ node --test tests/*.test.js
 - `rust-loader.js` 在 Offscreen 页面异步初始化本地 WASM。
 - `feedWorker.js` 在 WASM 就绪时调用 Rust 解析、哈希和差异计算；不可用时保留原 JS 路径。
 - `feed.js` 已将纯计数、状态迁移、TTL、重试、generation 和代理策略接入 WASM；浏览器回调、时间对象、DOM、存储和网络执行仍由 JS 管理。
+- `bookmarks.js` 已将书签差异计划交给 Rust 计算，仍由现有 JS 逐项调用 Chrome Bookmarks API 并处理回调。
+- `background.js` 已将 Feed 内容类型检测、宽松 Feed 判定和候选 URL 归一化接入 Rust；页面扫描、网络探测和请求头继续留在 JS。
 - Manifest 扩展页 CSP 已增加 `wasm-unsafe-eval`，并保留 MV3 本地脚本限制。
 - `build-rust-wasm.cmd` 可在 Windows 上生成 `wasm/rssll_wasm.js` 与 `wasm/rssll_wasm_bg.wasm`。
 - Rust CI 上传 `rssll-wasm-extension-assets` Artifact，包含扩展运行所需的本地 WASM/JS 文件。
