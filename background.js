@@ -1380,6 +1380,21 @@ function replaceConfig(configJSON) {
 }
 
 function mergeConfig(configJSON) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.merge_config_plan_json) {
+        var mergePlan = JSON.parse(rust.merge_config_plan_json(
+            JSON.stringify(options || {}),
+            JSON.stringify(seenStates || {}),
+            configJSON,
+            JSON.stringify(Object.keys((feedInfo && feedInfo.feedsByURL) || {}))
+        ));
+        if (mergePlan.seenStatesChanged) {
+            seenStates = mergePlan.seenStates;
+            saveSeenStates();
+        }
+        if (mergePlan.mods) updateOptions(mergePlan.options);
+        return;
+    }
 	var newConfig = JSON.parse(configJSON);
 	var id = newConfig.id
 	if (id != "RSS Live Links") {
