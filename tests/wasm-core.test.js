@@ -60,6 +60,34 @@ test('WASM item diff preserves stable keys and update statistics', () => {
 
 
 
+
+test('WASM configuration merge plan preserves existing subscriptions and seen states', () => {
+  const plan = JSON.parse(wasm.merge_config_plan_json(
+    JSON.stringify({ subscriptions: [{ url: 'https://example.com/a' }] }),
+    JSON.stringify({ 'https://example.com/a': { old: 2 } }),
+    JSON.stringify({
+      id: 'RSS Live Links',
+      options: { subscriptions: [
+        { url: 'https://example.com/a', name: 'duplicate' },
+        { url: 'https://example.com/b', name: 'new' }
+      ] },
+      seenStates: {
+        'https://example.com/a': { newer: 1 },
+        'https://example.com/b': { item: 2 }
+      }
+    }),
+    JSON.stringify(['https://example.com/a'])
+  ));
+  assert.equal(plan.mods, true);
+  assert.equal(plan.seenStatesChanged, true);
+  assert.deepEqual(
+    plan.options.subscriptions.map(feed => feed.url),
+    ['https://example.com/a', 'https://example.com/b']
+  );
+  assert.deepEqual(plan.seenStates['https://example.com/a'], { old: 2 });
+  assert.deepEqual(plan.seenStates['https://example.com/b'], { item: 2 });
+});
+
 test('WASM discovery helpers classify content and normalize candidate URLs', () => {
   assert.equal(wasm.detect_content_format_wasm('<rss><channel/></rss>'), 'rss');
   assert.equal(wasm.detect_content_format_wasm('<html><body>page</body></html>'), 'unknown');
