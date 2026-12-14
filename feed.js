@@ -96,24 +96,6 @@ Feed.prototype.setMaxItems = function(maxEnts) {
 Feed.prototype._trimStoredItems = function() {
 	var data = this.data;
 	if (!data || !data.itemGuids || !data.itemsByGuid) return;
-    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-    if (rust && rust.trim_feed_items_json) {
-        try {
-            var trimmed = JSON.parse(rust.trim_feed_items_json(
-                JSON.stringify(data.itemGuids),
-                JSON.stringify(data.itemsByGuid),
-                this.maxItems
-            ));
-            if (trimmed.trimmed) {
-                data.itemGuids = trimmed.itemGuids;
-                data.itemsByGuid = trimmed.itemsByGuid;
-                this.itemsSize = trimmed.itemsSize;
-            }
-            return;
-        } catch (error) {
-            console.warn('[RSS Live Links] Rust item retention fallback:', error);
-        }
-    }
 	var max = this.maxItems;
 	if (typeof max !== 'number' || isNaN(max) || max < 0) return;
 	var limit = Math.max(1, max) * 2;
@@ -617,35 +599,18 @@ Feed.prototype._setState  = function() {
 	var oldUnseenCount = this._unseenCount;
 	var oldUnreadCount = this._unreadCount;
 
-    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-    var counts = null;
-    if (rust && rust.count_seen_states_json) {
-        try {
-            counts = JSON.parse(rust.count_seen_states_json(
-                JSON.stringify(this.data.itemGuids || []),
-                JSON.stringify(this._seenStates || {})
-            ));
-        } catch (error) {
-            console.warn('[RSS Live Links] Rust seen-state counter fallback:', error);
-        }
-    }
-    if (counts) {
-        this._unseenCount = counts.unseenCount;
-        this._unreadCount = counts.unreadCount;
-    } else {
-		this._unseenCount = 0;
-		this._unreadCount = 0;
-		var len = this.getItemCount();
-		var state;
-		for (var i = 0; i < len; ++i) {
-			state = this._seenStates[this.data.itemGuids[i]];
-			state = state ? state : 0;
-			if (state < 2) {
-				this._unreadCount++;
-				if (state < 1) this._unseenCount++;
-			}
+	this._unseenCount = 0;
+	this._unreadCount = 0;
+	var len = this.getItemCount();
+	var state;
+	for (var i = 0; i < len; ++i) {
+		state = this._seenStates[this.data.itemGuids[i]];
+		state = state ? state : 0;
+		if (state < 2) {
+			this._unreadCount++;
+			if (state < 1) this._unseenCount++;
 		}
-    }
+	}
 	if (this.unseenStateCallback &&
 		((oldUnseenCount == 0 && this._unseenCount != 0) 
 	  || (oldUnseenCount != 0 && this._unseenCount == 0))) {
