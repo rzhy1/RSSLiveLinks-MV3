@@ -29,6 +29,7 @@ function localRunRequest(request, data, feed) {
 // ===================================================================
 
 function runUpdate(id, data) {
+	if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.beginRequest(data.url);
 	// 自愈：管理器未初始化时按需创建（初始化失败或切换策略期间兜底）
 	if (!xmlHttpRequestManager) {
 		xmlHttpRequestManager = new XMLHttpRequestManager();
@@ -54,6 +55,9 @@ function runUpdate(id, data) {
 };
 
 function endUpdate (data, changed) {
+	if (typeof window !== 'undefined' && window.RSSLLBench) {
+		window.RSSLLBench.finishRequest(data.url, {changed: changed, error: data.response && data.response.error});
+	}
 	var response = data.response;
 	response.changed = changed;
 	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
@@ -70,6 +74,7 @@ function endUpdate (data, changed) {
 }
 
 function handleResponse(data, doc, txt) {
+	if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.responseReceived(data.url);
 	try {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
 
@@ -88,6 +93,7 @@ function handleResponse(data, doc, txt) {
 			}
 
 			// 只转义 CDATA 之外的裸 &，避免破坏 <![CDATA[...]]> 内的 URL 参数与原文
+			if (typeof window !== 'undefined' && window.RSSLLBench) data.__rssllParseStarted = performance.now();
 			const cleanedTxt = cleaned.replace(
 				/<!\[CDATA\[[\s\S]*?\]\]>|&(?!lt;|gt;|amp;|apos;|quot;|#\d+;|#x[\da-f]+;)/gi,
 				m => (m.charCodeAt(0) === 60 ? m : '&amp;')
@@ -103,6 +109,7 @@ function handleResponse(data, doc, txt) {
             endUpdate(data, populateFromXML(data, doc, cleaned, null));
 
         } else if (firstChar === '{') {
+            if (typeof window !== 'undefined' && window.RSSLLBench) data.__rssllParseStarted = performance.now();
             const jsonData = JSON.parse(cleaned);
             endUpdate(data, populateFromJSON(data, jsonData, cleaned, null));
         } else {
@@ -209,7 +216,13 @@ function populateFromXML (data, doc, txt, txtHash) {
 	responseFeed.ttl = parseInt(ttlContent, 10) || 0;
 	var items = doc.querySelectorAll('item, entry');
 	var newItems = Array.from(items).map(itemXML => getFeedItemFromXML(itemXML, data));
-	return processItems(data, newItems);
+	if (typeof window !== 'undefined' && window.RSSLLBench && data.__rssllParseStarted) {
+		window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - data.__rssllParseStarted);
+	}
+	var diffStarted = (typeof window !== 'undefined' && window.RSSLLBench) ? performance.now() : 0;
+	var changed = processItems(data, newItems);
+	if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
+	return changed;
 }
 
 function populateFromJSON(data, jsonData, txt, txtHash) {
@@ -229,7 +242,13 @@ function populateFromJSON(data, jsonData, txt, txtHash) {
         responseFeed.pubDate = new Date();
     }
     var newItems = (jsonData.items || []).map(itemJSON => getFeedItemFromJSON(itemJSON));
-    return processItems(data, newItems);
+    if (typeof window !== 'undefined' && window.RSSLLBench && data.__rssllParseStarted) {
+        window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - data.__rssllParseStarted);
+    }
+    var diffStarted = (typeof window !== 'undefined' && window.RSSLLBench) ? performance.now() : 0;
+    var changed = processItems(data, newItems);
+    if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
+    return changed;
 }
 
 function getInner(parnt, dflt) {
