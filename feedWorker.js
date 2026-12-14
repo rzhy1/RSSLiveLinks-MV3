@@ -89,7 +89,7 @@ function handleResponse(data, doc, txt) {
 function handleResponseWithRust(data, txt, rust) {
     try {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
-        var cleaned = txt.replace(/^\\uFEFF/, '').trim();
+        var cleaned = (txt.charCodeAt(0) === 0xFEFF ? txt.substring(1) : txt).trim();
         var parsed = JSON.parse(rust.parse_feed_json(
             cleaned,
             data.url,
@@ -116,8 +116,8 @@ function handleResponseWithRust(data, txt, rust) {
         });
         endUpdate(data, processItems(data, newItems));
     } catch (error) {
-        var stack = error.stack ? error.stack.split('\\n').slice(0, 5).join('\\n') : 'No stack trace';
-        data.response.error = "Feed processing error: " + error.message + "\\n" + stack;
+        var stack = error.stack ? error.stack.split(String.fromCharCode(10)).slice(0, 5).join(String.fromCharCode(10)) : 'No stack trace';
+        data.response.error = 'Feed processing error: ' + error.message + String.fromCharCode(10) + stack;
         endUpdate(data, false);
     }
 }
