@@ -156,6 +156,7 @@ node --test tests/*.test.js
 - `state`：未读/未看计数、已看/已读状态迁移、TTL 到期时间、失败重试退避、卡住请求阈值、generation 和代理优先策略。
 - `bookmarks`：纯书签同步计划，生成 create/move/update/delete 动作及待执行数量。
 - `discovery`：Feed 类型检测、宽松 Feed 内容判定和订阅 URL 归一化。
+- `config`：配置替换归一化和合并计划；实际写入 localStorage、更新订阅及 UI 回调仍由 JS 执行。
 
 ### WASM/扩展接入
 
@@ -164,15 +165,15 @@ node --test tests/*.test.js
 - `feedWorker.js` 在 WASM 就绪时调用 Rust 解析、哈希和差异计算；不可用时保留原 JS 路径。
 - `feed.js` 已将纯计数、状态迁移、TTL、重试、generation 和代理策略接入 WASM；浏览器回调、时间对象、DOM、存储和网络执行仍由 JS 管理。
 - `bookmarks.js` 已将书签差异计划交给 Rust 计算，仍由现有 JS 逐项调用 Chrome Bookmarks API 并处理回调。
-- `background.js` 已将 Feed 内容类型检测、宽松 Feed 判定和候选 URL 归一化接入 Rust；页面扫描、网络探测和请求头继续留在 JS。
+- `background.js` 已将 Feed 内容类型检测、宽松 Feed 判定、候选 URL 归一化、配置替换归一化和配置合并计划接入 Rust；页面扫描、网络探测、localStorage 写入和请求头继续留在 JS。
 - Manifest 扩展页 CSP 已增加 `wasm-unsafe-eval`，并保留 MV3 本地脚本限制。
 - `build-rust-wasm.cmd` 可在 Windows 上生成 `wasm/rssll_wasm.js` 与 `wasm/rssll_wasm_bg.wasm`。
 - Rust CI 上传 `rssll-wasm-extension-assets` Artifact，包含扩展运行所需的本地 WASM/JS 文件。
 
 ### 自动化验证现状
 
-- Rust Core 单元测试覆盖解析、哈希、指纹、差异、Seen/Read、TTL、失败退避、代理周期。
-- WASM 已在 Node.js 中实际执行（不只是编译），覆盖 RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed、哈希、条目差异和状态策略。
+- Rust Core 单元测试覆盖解析、哈希、指纹、差异、Seen/Read、TTL、失败退避、代理周期、书签计划、Feed 发现和配置处理。
+- WASM 已在 Node.js 中实际执行（不只是编译），覆盖 RSS 2.0、Atom 1.0、RDF/RSS 1.0、JSON Feed、哈希、条目差异、书签计划、Feed 发现、配置处理和状态策略。
 - 原有 Node 请求生命周期测试仍单独运行。
 - Edge/Chrome 实际扩展加载、Offscreen 重启、历史存储兼容和大量真实订阅源回归仍是待验收项。
 
