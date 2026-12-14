@@ -4,7 +4,7 @@ This branch is the pre-Rust implementation at `a4ba8ec927b49dec095ca4e94e97f0860
 
 ## Run in Edge
 
-1. Download this branch as a ZIP and extract it to a separate directory.
+1. Download the [instrumented legacy JS baseline package](https://github.com/rzhy1/RSSLiveLinks-MV3/actions/runs/49314520919) from the rssll-js-baseline-extension Artifact, then extract it to a separate directory.
 2. In a separate Edge test profile, open `edge://extensions`, enable Developer mode, and load this directory as an unpacked extension. Do not replace the extension/profile used for daily reading.
 3. Import the same subscription configuration used by the candidate Rust/WASM build. Keep concurrency, proxy, timeout and refresh settings identical.
 4. Open `edge://inspect/#pages`, inspect this extension's `background.html` Offscreen document.
