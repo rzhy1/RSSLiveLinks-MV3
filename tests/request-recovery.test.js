@@ -137,3 +137,62 @@ test('Rust parser rejection falls back to the legacy browser parser without chan
   assert.equal(data.response.feed.txtHash, 'old-hash');
   assert.equal(data.response.error, undefined);
 });
+
+
+for (const status of [404, 410, 429]) {
+  test(`HTTP ${status} does not trigger futile public-proxy retries`, async () => {
+    const requests = [];
+    class FakeXHR {
+      constructor() { this.listeners = {}; this.status = 0; requests.push(this); }
+      addEventListener(name, callback) { this.listeners[name] = callback; }
+      open(method, url) { this.method = method; this.url = url; }
+      send() {
+        queueMicrotask(() => {
+          this.status = status;
+          this.statusText = 'test';
+          this.onload();
+          this.listeners.loadend();
+        });
+      }
+    }
+    const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+    const manager = new context.XMLHttpRequestManager();
+    let failure = '';
+    await new Promise(resolve => {
+      manager.runRequest(
+        'https://example.com/missing-feed.xml',
+        {},
+        () => assert.fail('request should fail'),
+        (_ctx, error) => { failure = error; resolve(); },
+        5,
+        false
+      );
+    });
+    assert.match(failure, new RegExp('HTTP ' + status));
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /^https:\\/\\/example\\.com\\//);
+  });
+}
+
+test('request queue coalesces duplicate pending URLs and preserves priority ordering', () => {
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {}
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(1);
+  const done = () => {};
+  const fail = () => {};
+  manager.runRequest('https://example.com/active.xml', {}, done, fail, 5, false);
+  manager.runRequest('https://example.com/queued.xml', {}, done, fail, 5, false);
+  manager.runRequest('https://example.com/queued.xml', {}, done, fail, 5, false);
+  assert.equal(manager.activeRequests, 1);
+  assert.equal(manager.requestQueue.length, 1);
+  assert.equal(manager.requestQueue[0].url, 'https://example.com/queued.xml');
+  manager.runRequest('https://example.com/priority.xml', {}, done, fail, 5, false, true);
+  assert.equal(manager.requestQueue[0].url, 'https://example.com/priority.xml');
+  assert.equal(manager.requestQueue.length, 2);
+});
