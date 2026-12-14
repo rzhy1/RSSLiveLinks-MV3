@@ -1,0 +1,52 @@
+//! Platform-independent logic shared by native tests and the browser WASM adapter.
+
+/// Reproduces the existing JavaScript sha256Sync compatibility hash.
+///
+/// Despite its historical name, the JavaScript implementation is a 32-bit
+/// rolling string hash, not SHA-256. It iterates UTF-16 code units and stores
+/// the result as sync_<absolute-hex>_<UTF-16-length>. Keep this format stable
+/// while persisted feed hashes may contain values produced by the JS version.
+pub fn source_hash(text: &str) -> String {
+    let mut hash: i32 = 0;
+
+    for unit in text.encode_utf16() {
+        hash = hash
+            .wrapping_mul(31)
+            .wrapping_add(i32::from(unit));
+    }
+
+    let absolute = i64::from(hash).abs();
+    let utf16_len = text.encode_utf16().count();
+
+    format!("sync_{absolute:x}_{utf16_len}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_hash;
+
+    #[test]
+    fn matches_existing_javascript_ascii_vectors() {
+        assert_eq!(source_hash(""), "sync_0_0");
+        assert_eq!(source_hash("a"), "sync_61_1");
+        assert_eq!(source_hash("abc"), "sync_17862_3");
+        assert_eq!(source_hash("<rss><channel/></rss>"), "sync_6a5ab683_21");
+    }
+
+    #[test]
+    fn matches_javascript_utf16_code_unit_semantics() {
+        assert_eq!(source_hash("你好"), "sync_9f61d_2");
+        assert_eq!(source_hash("😀"), "sync_1b0d63_2");
+        assert_eq!(source_hash("A😀B"), "sync_3642b5e_4");
+    }
+
+    #[test]
+    fn handles_javascript_signed_integer_overflow() {
+        let input = "feed-content-".repeat(10_000);
+        assert!(source_hash(&input).starts_with("sync_"));
+        assert!(source_hash(&input).ends_with(&format!(
+            "_{}",
+            input.encode_utf16().count()
+        )));
+    }
+}
