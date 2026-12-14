@@ -67,7 +67,7 @@ pub fn is_likely_feed_content(content: &str) -> bool {
     const TOKENS: [&str; 17] = [
         "<rss", "<channel", "<item", "<feed", "<entry", "<pubdate", "<updated",
         "<published", "<summary", "<guid", "<id>", "<lastbuilddate", "<generator",
-        "<language", "<category", "<enclosure", 
+        "<language", "<category", "<enclosure", "<source",
     ];
     TOKENS.iter().filter(|token| normalized.contains(**token)).count() >= 2
 }
