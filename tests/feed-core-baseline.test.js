@@ -1,0 +1,123 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+
+function loadCore() {
+  const context = {
+    console,
+    Date,
+    URL,
+    Set,
+    Math,
+    JSON,
+    parseInt,
+    isNaN
+  };
+  vm.createContext(context);
+  for (const file of ['utilities.js', 'feedWorker.js']) {
+    vm.runInContext(
+      fs.readFileSync(path.join(root, file), 'utf8'),
+      context,
+      { filename: file }
+    );
+  }
+  return context;
+}
+
+function makeData(oldItems = []) {
+  const itemsByGuid = Object.fromEntries(oldItems.map(item => [item.guid, item]));
+  return {
+    feed: {
+      updateCycleId: 7,
+      itemGuids: oldItems.map(item => item.guid),
+      itemsByGuid,
+      deletedItems: []
+    },
+    response: {
+      feed: {
+        updateCycleId: 7,
+        itemGuids: [],
+        itemsByGuid: {},
+        deletedItems: []
+      }
+    }
+  };
+}
+
+test('fallback source hash is deterministic and explicitly names its non-cryptographic format', () => {
+  const core = loadCore();
+  const first = core.sha256Sync('<rss><channel/></rss>');
+  const second = core.sha256Sync('<rss><channel/></rss>');
+
+  assert.equal(first, second);
+  assert.match(first, /^sync_[0-9a-f]+_\d+$/);
+  assert.notEqual(first, core.sha256Sync('<rss><channel><title>x</title></channel></rss>'));
+});
+
+test('item diff retains distinct duplicate GUID entries and drops exact duplicates', () => {
+  const core = loadCore();
+  const data = makeData([{ guid: 'old', title: 'Old', url: '', description: '' }]);
+  const first = { guid: 'shared', title: 'A', url: 'https://example.com/a', description: 'one' };
+  const second = { guid: 'shared', title: 'B', url: 'https://example.com/b', description: 'two' };
+  const exactDuplicate = { ...first };
+
+  const changed = core.processItems(data, [first, second, exactDuplicate]);
+  const result = data.response.feed;
+
+  assert.equal(changed, true);
+  assert.equal(result.updateCycleId, 8);
+  assert.equal(result.stats.additions, 2);
+  assert.equal(result.stats.deletions, 1);
+  assert.deepEqual(Array.from(result.itemGuids), [
+    'shared',
+    'shared#' + core.contentFingerprint(second)
+  ]);
+  assert.deepEqual(Array.from(result.deletedItems), ['old']);
+});
+
+test('unchanged items with a changed source hash are reported as metadata-only changes', () => {
+  const core = loadCore();
+  const existing = {
+    guid: 'item-1',
+    title: 'Same title',
+    url: 'https://example.com/post',
+    description: 'Same body'
+  };
+  const data = makeData([existing]);
+
+  const changed = core.processItems(data, [{ ...existing }]);
+
+  assert.equal(changed, false);
+  assert.equal(data.response.metadataChanged, true);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(data.response.feed.stats)),
+    { additions: 0, deletions: 0, moves: 0, mods: 0 }
+  );
+});
+
+test('changed item content is counted as a modification, not a new item', () => {
+  const core = loadCore();
+  const existing = {
+    guid: 'stable-id',
+    title: 'Before',
+    url: 'https://example.com/post',
+    description: 'Old body'
+  };
+  const data = makeData([existing]);
+
+  const changed = core.processItems(data, [{
+    ...existing,
+    title: 'After',
+    description: 'New body'
+  }]);
+
+  assert.equal(changed, true);
+  assert.equal(data.response.feed.stats.additions, 0);
+  assert.equal(data.response.feed.stats.deletions, 0);
+  assert.equal(data.response.feed.stats.mods, 1);
+  assert.equal(data.response.feed.itemsByGuid['stable-id'].modified, true);
+});
