@@ -590,11 +590,18 @@ Feed.prototype._setState  = function() {
 	var oldUnreadCount = this._unreadCount;
 
     var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    var counts = null;
     if (rust && rust.count_seen_states_json) {
-        var counts = JSON.parse(rust.count_seen_states_json(
-            JSON.stringify(this.data.itemGuids || []),
-            JSON.stringify(this._seenStates || {})
-        ));
+        try {
+            counts = JSON.parse(rust.count_seen_states_json(
+                JSON.stringify(this.data.itemGuids || []),
+                JSON.stringify(this._seenStates || {})
+            ));
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust seen-state counter fallback:', error);
+        }
+    }
+    if (counts) {
         this._unseenCount = counts.unseenCount;
         this._unreadCount = counts.unreadCount;
     } else {
