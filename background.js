@@ -1332,7 +1332,11 @@ function changeMaxConcurrentRequests(num) {
 
 function cleanLocalStorage() {
 	try {
+		// Keep the opt-in benchmark switch across the startup storage rebuild.
+		// loadSavedState() calls this on every Offscreen document startup.
+		var benchmarkEnabled = localStorage.getItem("RSSLL_BENCHMARK") === "1";
 		localStorage.clear();
+		if (benchmarkEnabled) localStorage.setItem("RSSLL_BENCHMARK", "1");
 		saveAllLocalStorage();
 	} catch(e) { console.error("Local storage clean failed: " + e); }
 }
