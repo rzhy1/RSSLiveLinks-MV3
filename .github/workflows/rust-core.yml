@@ -1,0 +1,48 @@
+name: Rust core and WebAssembly
+
+on:
+  push:
+    branches: [main, "rust-migration/**"]
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-core.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-core.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain and WASM target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Run native Rust tests
+        working-directory: rust
+        run: cargo test --workspace --locked
+      - name: Build WASM release module
+        working-directory: rust
+        run: cargo build --workspace --release --target wasm32-unknown-unknown --locked
+      - name: Install matching wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate browser ES module bindings
+        working-directory: rust
+        run: |
+          wasm-bindgen \
+            --target web \
+            --out-dir target/wasm-bindgen \
+            --out-name rssll_wasm \
+            target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+      - name: Validate generated JavaScript
+        run: node --check rust/target/wasm-bindgen/rssll_wasm.js
