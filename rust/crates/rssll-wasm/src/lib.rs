@@ -28,7 +28,7 @@ pub fn diff_items_json(
     old_guids_json: &str,
     old_items_json: &str,
     new_items_json: &str,
-    update_cycle_id: u64,
+    update_cycle_id: f64,
 ) -> Result<String, JsValue> {
     let old_guids: Vec<String> = serde_json::from_str(old_guids_json)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
@@ -36,7 +36,7 @@ pub fn diff_items_json(
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     let new_items: Vec<FeedItem> = serde_json::from_str(new_items_json)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    let diff = diff_items(&old_guids, &old_items, new_items, update_cycle_id);
+    let diff = diff_items(&old_guids, &old_items, new_items, update_cycle_id.max(0.0) as u64);
     serde_json::to_string(&diff).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
