@@ -96,7 +96,7 @@ function handleResponseWithRust(data, txt, rust) {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
         var cleaned = (txt.charCodeAt(0) === 0xFEFF ? txt.substring(1) : txt).trim();
         var parsed;
-        var parseStarted = performance.now();
+        var parseStarted = (typeof window !== 'undefined' && window.RSSLLBench) ? performance.now() : 0;
         try {
             parsed = JSON.parse(rust.parse_feed_json(
                 cleaned,
@@ -131,7 +131,7 @@ function handleResponseWithRust(data, txt, rust) {
             return item;
         });
         if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - parseStarted);
-        var diffStarted = performance.now();
+        var diffStarted = (typeof window !== 'undefined' && window.RSSLLBench) ? performance.now() : 0;
         var changed = processItems(data, newItems);
         if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
         endUpdate(data, changed);
@@ -161,7 +161,7 @@ function handleResponseLegacy(data, doc, txt) {
 			}
 
 			// 只转义 CDATA 之外的裸 &，避免破坏 <![CDATA[...]]> 内的 URL 参数与原文
-			data.__rssllParseStarted = performance.now();
+			if (typeof window !== 'undefined' && window.RSSLLBench) data.__rssllParseStarted = performance.now();
 			const cleanedTxt = cleaned.replace(
 				/<!\[CDATA\[[\s\S]*?\]\]>|&(?!lt;|gt;|amp;|apos;|quot;|#\d+;|#x[\da-f]+;)/gi,
 				m => (m.charCodeAt(0) === 60 ? m : '&amp;')
