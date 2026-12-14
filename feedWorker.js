@@ -103,7 +103,6 @@ function handleResponseWithRust(data, txt, rust) {
                 data.url,
                 (data.feed && data.feed.faviconURL) || null
             ));
-            if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - parseStarted);
         } catch (rustParseError) {
             // A valid feed that the Rust parser does not yet understand must
             // still be handled by the established browser DOMParser/JSON path.
@@ -131,6 +130,7 @@ function handleResponseWithRust(data, txt, rust) {
                 : (responseFeed.pubDate || new Date());
             return item;
         });
+        if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - parseStarted);
         var diffStarted = performance.now();
         var changed = processItems(data, newItems);
         if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
