@@ -6,11 +6,14 @@ use std::collections::BTreeMap;
 #[serde(rename_all = "camelCase")]
 pub struct FeedItem {
     pub guid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pub_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added: Option<bool>,
