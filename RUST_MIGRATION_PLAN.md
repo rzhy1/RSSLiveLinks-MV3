@@ -116,7 +116,7 @@ tests/
 2. **阶段二：Rust Core 与 WASM 接入（核心实现已完成，实机验收待做）**  
    已建立 Cargo workspace、wasm-bindgen 接口、Windows 构建脚本和 WASM 加载器；Rust 已实现源文本哈希、RSS 2.0/Atom/RDF 1.0/JSON Feed 解析、条目指纹/差异、未读/已读计数、状态迁移、TTL/重试/代理策略。保留 JS 回退路径。后续完成 Edge/Chrome 实机加载和全量 Feed 样本差异对照。
 3. **阶段三：Feed 模型、归一化、指纹与去重（进行中）**  
-   FeedItem/FeedMetadata 数据结构、URL 解析、GUID 回退策略、条目指纹和差异计算已进入 Rust；继续补齐字段兼容、GUID 边界和历史存储样本对照，再扩大默认 Rust 覆盖范围。
+   FeedItem/FeedMetadata 数据结构、URL 解析、GUID 回退策略、条目指纹、差异计算、Feed 条目保留和 DeletedSeenStates 裁剪已进入 Rust；继续补齐字段兼容、GUID 边界和历史存储样本对照，再扩大默认 Rust 覆盖范围。
 4. **阶段四：刷新状态机与网络策略（部分纯函数已迁移）**  
    generation、TTL、失败退避、代理偏好和第十轮强制直连决策已提供 Rust/WASM 实现；继续迁移刷新生命周期和策略决策。JS 继续实际执行 fetch/XHR。验证 200/304/4xx/5xx/522、超时、断网、并发和旧响应竞态。
 5. **阶段五：书签/存储/消息适配（书签差异计划已迁移）**  
