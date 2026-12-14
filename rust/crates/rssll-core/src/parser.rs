@@ -385,6 +385,31 @@ mod tests {
     }
 
     #[test]
+    fn json_feed_empty_fields_follow_existing_javascript_fallbacks() {
+        let source = r#"{
+            "title": "",
+            "home_page_url": "",
+            "icon": "",
+            "favicon": "https://example.com/icon.png",
+            "items": [{
+                "id": "",
+                "title": "",
+                "url": "",
+                "external_url": "https://example.com/external",
+                "content_html": "",
+                "content_text": "fallback body"
+            }]
+        }"#;
+        let parsed = parse_feed(source, "https://example.com/feed.json", None).unwrap();
+        assert_eq!(parsed.metadata.feed_title.as_deref(), Some("Unknown Feed"));
+        assert_eq!(parsed.metadata.favicon_url.as_deref(), Some("https://example.com/icon.png"));
+        assert_eq!(parsed.items[0].title.as_deref(), Some("Untitled"));
+        assert_eq!(parsed.items[0].url.as_deref(), Some("https://example.com/external"));
+        assert_eq!(parsed.items[0].guid, "https://example.com/external");
+        assert_eq!(parsed.items[0].description, "fallback body");
+    }
+
+    #[test]
     fn rejects_malformed_xml_and_empty_responses() {
         let invalid = include_str!("../../../../tests/fixtures/invalid.xml");
         assert!(parse_feed(invalid, "https://example.com/feed.xml", None).is_err());
