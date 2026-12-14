@@ -27,3 +27,29 @@
 ## 功能约束
 
 本目录只增加独立基准页，不更改扩展运行路径，不写入浏览器存储，不更改 main。
+
+## 真实扩展刷新与内存采集（候选 Rust/WASM 版）
+
+本分支还提供了默认关闭的 Offscreen 性能探针。它只在扩展 Offscreen 文档的 localStorage 中设置开关后采集，不写入订阅/已读数据。
+
+1. 用单独的 Edge 测试配置文件安装本分支，不要覆盖你正在使用的正式扩展；先用仓库根目录的 build-rust-wasm.cmd 生成 wasm/ 资源，再从 edge://extensions 加载解压目录。
+2. 打开 edge://inspect/#pages，找到该扩展的 background.html（Offscreen document）并点击 inspect。
+3. 在 Offscreen DevTools Console 执行：
+   `localStorage.setItem("RSSLL_BENCHMARK", "1"); location.reload();`
+4. 重新打开 Offscreen DevTools，执行 `RSSLLBench.status()` 确认 enabled 为 true。
+5. 让同一批订阅源完成一次刷新。探针会记录每轮刷新总耗时、订阅数、每个订阅的网络等待、解析、差异计算、worker 总耗时，以及 Offscreen JS heap 前后快照。
+6. 执行 `copy(RSSLLBench.export())` 复制 JSON 结果。Edge 任务管理器（Shift+Esc）同时记录 RSS Live Links / Offscreen 相关进程在刷新前、刷新中、刷新后的内存。至少进行 10 次热刷新，并单独记录一次扩展冷启动。
+7. 测完后执行 `localStorage.removeItem("RSSLL_BENCHMARK"); location.reload();` 关闭探针。
+
+注意：探针会把本轮订阅 URL 和阶段耗时保存在当前 Offscreen 页面内存中；导出 JSON 前请确认你愿意在本地查看这些订阅 URL，不要公开上传包含私有订阅地址的原始结果。JS heap 不是进程总内存，Edge 任务管理器数据才用于评估进程级内存。
+
+## 原版 JS 对照
+
+原版代码基线为 a4ba8ec927b49dec095ca4e94e97f08603c55413。应在另一个独立 Edge 测试配置文件中安装该提交的扩展，并导入同一份订阅配置。对两版使用相同订阅源、并发设置、代理设置和刷新策略，分别记录：
+
+- 冷启动后第一次全量刷新；
+- 缓存和连接预热后的 10 次热刷新；
+- 每次刷新完成时间及失败/超时订阅数；
+- Edge 任务管理器中扩展相关进程的峰值和稳定内存。
+
+本分支探针为当前候选版本提供阶段明细；原版总刷新时间和进程内存可用 Edge DevTools Performance 录制及 Edge 任务管理器采集。不要将不同 Edge 配置文件的扩展内存进程混在一起统计。
