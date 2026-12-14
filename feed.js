@@ -96,6 +96,22 @@ Feed.prototype.setMaxItems = function(maxEnts) {
 Feed.prototype._trimStoredItems = function() {
 	var data = this.data;
 	if (!data || !data.itemGuids || !data.itemsByGuid) return;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.trim_feed_items_json) {
+        try {
+            var trimmed = JSON.parse(rust.trim_feed_items_json(
+                JSON.stringify(data.itemGuids),
+                JSON.stringify(data.itemsByGuid),
+                this.maxItems
+            ));
+            data.itemGuids = trimmed.itemGuids;
+            data.itemsByGuid = trimmed.itemsByGuid;
+            this.itemsSize = trimmed.itemsSize;
+            return;
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust item retention fallback:', error);
+        }
+    }
 	var max = this.maxItems;
 	if (typeof max !== 'number' || isNaN(max) || max < 0) return;
 	var limit = Math.max(1, max) * 2;
@@ -731,6 +747,23 @@ function DeletedSeenStates () {
 	}
 
 	this.trim = function (size) {
+        var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        if (rust && rust.trim_deleted_states_json) {
+            try {
+                var trimmed = JSON.parse(rust.trim_deleted_states_json(
+                    JSON.stringify(deletedGuids),
+                    JSON.stringify(deletedStates),
+                    deletedCount,
+                    size
+                ));
+                deletedGuids = trimmed.deletedGuids;
+                deletedStates = trimmed.deletedStates;
+                deletedCount = trimmed.deletedCount;
+                return;
+            } catch (error) {
+                console.warn('[RSS Live Links] Rust deleted-state retention fallback:', error);
+            }
+        }
 		var deletedLen = deletedGuids.length;
 		if (deletedCount > size || deletedLen > (size * 1.5)) {
 			var newDeletedGuids = [];
