@@ -6,6 +6,7 @@ on:
       - "background.html"
       - "background.js"
       - "feedWorker.js"
+      - "popup.js"
       - "benchmarks/edge/**"
       - ".github/workflows/edge-js-baseline.yml"
   workflow_dispatch:
@@ -23,6 +24,7 @@ jobs:
         run: |
           node --check background.js
           node --check feedWorker.js
+          node --check popup.js
           node --check benchmarks/edge/extension-probe.js
           test -f manifest.json
           test -f background.html
