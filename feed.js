@@ -104,9 +104,11 @@ Feed.prototype._trimStoredItems = function() {
                 JSON.stringify(data.itemsByGuid),
                 this.maxItems
             ));
-            data.itemGuids = trimmed.itemGuids;
-            data.itemsByGuid = trimmed.itemsByGuid;
-            this.itemsSize = trimmed.itemsSize;
+            if (trimmed.trimmed) {
+                data.itemGuids = trimmed.itemGuids;
+                data.itemsByGuid = trimmed.itemsByGuid;
+                this.itemsSize = trimmed.itemsSize;
+            }
             return;
         } catch (error) {
             console.warn('[RSS Live Links] Rust item retention fallback:', error);
@@ -756,9 +758,11 @@ function DeletedSeenStates () {
                     deletedCount,
                     size
                 ));
-                deletedGuids = trimmed.deletedGuids;
-                deletedStates = trimmed.deletedStates;
-                deletedCount = trimmed.deletedCount;
+                if (trimmed.trimmed) {
+                    deletedGuids = trimmed.deletedGuids;
+                    deletedStates = trimmed.deletedStates;
+                    deletedCount = trimmed.deletedCount;
+                }
                 return;
             } catch (error) {
                 console.warn('[RSS Live Links] Rust deleted-state retention fallback:', error);
