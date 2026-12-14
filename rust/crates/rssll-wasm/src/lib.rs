@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
+use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
@@ -56,6 +56,28 @@ pub fn is_likely_feed_content_wasm(content: &str) -> bool {
 #[wasm_bindgen]
 pub fn normalize_url_wasm(value: &str) -> String {
     normalize_url(value)
+}
+
+
+/// Computes the existing mergeConfig result without writing browser localStorage.
+#[wasm_bindgen]
+pub fn merge_config_plan_json(
+    current_options_json: &str,
+    current_seen_states_json: &str,
+    incoming_config_json: &str,
+    existing_urls_json: &str,
+) -> Result<String, JsValue> {
+    let current_options: serde_json::Value = serde_json::from_str(current_options_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let current_seen_states: serde_json::Value = serde_json::from_str(current_seen_states_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let incoming_config: serde_json::Value = serde_json::from_str(incoming_config_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let existing_urls: Vec<String> = serde_json::from_str(existing_urls_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let plan = merge_config_plan(&current_options, &current_seen_states, &incoming_config, &existing_urls)
+        .map_err(|error| JsValue::from_str(&error))?;
+    serde_json::to_string(&plan).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 /// Produces bookmark create/move/update/delete operations; JS executes Chrome APIs.
@@ -149,6 +171,19 @@ mod tests {
 
 
 
+
+
+    #[test]
+    fn config_merge_plan_is_exposed_to_javascript() {
+        let plan = super::merge_config_plan_json(
+            r#"{"subscriptions":[{"url":"https://example.com/a"}]}"#,
+            "{}",
+            r#"{"id":"RSS Live Links","options":{"subscriptions":[{"url":"https://example.com/b"}]},"seenStates":{}}"#,
+            r#"["https://example.com/a"]"#,
+        ).unwrap();
+        assert!(plan.contains("\"mods\":true"));
+        assert!(plan.contains("\"seenStatesChanged\":true"));
+    }
 
     #[test]
     fn discovery_helpers_are_exposed_to_javascript() {
