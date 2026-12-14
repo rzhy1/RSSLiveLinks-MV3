@@ -58,6 +58,26 @@ test('WASM item diff preserves stable keys and update statistics', () => {
   assert.deepEqual(result.deletedItems, ['removed']);
 });
 
+
+test('WASM bookmark planner matches create/move/update/delete semantics', () => {
+  const plan = JSON.parse(wasm.plan_bookmark_updates_json(
+    JSON.stringify([
+      { bookmarkId: 'a', moved: true, modified: true, title: 'A' },
+      { bookmarkId: null, added: true, title: 'New' },
+      { bookmarkId: 'gone', title: 'Missing' }
+    ]),
+    JSON.stringify([{ id: 'a', title: 'A old' }, { id: 'orphan', title: 'Orphan' }])
+  ));
+  assert.equal(plan.toDo, 5);
+  assert.deepEqual(
+    [plan.creates, plan.moves, plan.updates, plan.deletes],
+    [2, 1, 1, 1]
+  );
+  assert.deepEqual(plan.actions.map(action => action.kind), [
+    'move', 'update', 'create', 'create', 'delete'
+  ]);
+});
+
 test('WASM Feed state helpers preserve seen/read counters and retry decisions', () => {
   const counts = JSON.parse(wasm.count_seen_states_json(
     JSON.stringify(['new', 'seen', 'read']),
