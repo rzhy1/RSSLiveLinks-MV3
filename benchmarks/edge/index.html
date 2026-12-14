@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RSS Live Links · Edge 性能基准</title><style>:root{color-scheme:light dark;font:14px/1.55 "Segoe UI",sans-serif}body{max-width:980px;margin:32px auto;padding:0 20px}h1{font-size:24px}button{padding:9px 16px;margin:8px 0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:color-mix(in srgb,CanvasText 7%,Canvas);padding:16px;border-radius:8px}.note{opacity:.8}</style></head>
+<body><h1>RSS Live Links · Edge 浏览器端性能基准</h1>
+<p>在 Edge 中通过本地 HTTP 服务打开本页面。测试固定的迁移前 JavaScript XML 解析器与当前 Rust/WASM 解析器，使用相同 RSS 2.0 数据、相同 Chromium/Edge 运行时。不会修改扩展数据或正式版本。</p>
+<p class="note">本测试测量解析与解析结果转换，不包含真实订阅网络请求、Chrome Storage、书签同步、Offscreen 生命周期及 UI 刷新。完整扩展刷新耗时需另行从扩展运行链路采集，不能用本页结果冒充。</p>
+<button id="run">运行 Edge 基准测试</button><pre id="status">正在加载 JavaScript 基线与 WASM…</pre>
+<script src="../../utilities.js"></script><script src="legacy-feedWorker.js"></script><script type="module" src="runner.js"></script></body></html>
