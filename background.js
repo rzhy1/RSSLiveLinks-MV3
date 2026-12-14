@@ -413,6 +413,8 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
 
     // 规范化 URL 用于对比：小写 host + 去除末尾斜杠（根路径除外）
     function normalizeUrl(url) {
+        var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        if (rust && rust.normalize_url_wasm) return rust.normalize_url_wasm(url);
         try {
             const u = new URL(url);
             let path = u.pathname;
@@ -703,6 +705,8 @@ async function fetchPartialContent(url, maxBytes, extraHeaders) {
 
 // 内容格式检测
 function detectContentFormat(content) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.detect_content_format_wasm) return rust.detect_content_format_wasm(content || '');
     if (!content || content.trim() === '') return 'empty';
     
     const normalized = content.trim().toLowerCase();
@@ -756,6 +760,8 @@ function detectContentFormat(content) {
 // 宽松的 Feed 内容检测
 // 只统计真正只在 feed 中出现的元素，排除 HTML 和 feed 通用的 <title>/<link>/<description>/<author>/<content>
 function isLikelyFeedContent(content) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.is_likely_feed_content_wasm) return rust.is_likely_feed_content_wasm(content || '');
     if (!content || content.trim() === '') return false;
     
     const normalized = content.trim().toLowerCase();
@@ -1345,6 +1351,24 @@ function getConfigJSON() {
 }
 
 function replaceConfig(configJSON) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.replace_config_plan_json) {
+        var replacementPlan = JSON.parse(rust.replace_config_plan_json(configJSON));
+        saveOptions();
+        seenStates = replacementPlan.seenStates;
+        if (replacementPlan.hasSeenStates) {
+            saveSeenStates();
+        } else {
+            seenStates = {};
+            try {
+                delete localStorage["seenStates"];
+            } catch (error) {
+                console.error("Local storage seenState deletion failed: " + error);
+            }
+        }
+        updateOptions(replacementPlan.options);
+        return;
+    }
 	var myOptions = {};
 	myOptions.subscriptions = [];
 	myOptions.groups = {};
@@ -1374,6 +1398,27 @@ function replaceConfig(configJSON) {
 }
 
 function mergeConfig(configJSON) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.merge_config_plan_json) {
+        try {
+            var mergePlan = JSON.parse(rust.merge_config_plan_json(
+                JSON.stringify(options || {}),
+                JSON.stringify(seenStates || {}),
+                configJSON,
+                JSON.stringify(Object.keys((feedInfo && feedInfo.feedsByURL) || {}))
+            ));
+            if (mergePlan.seenStatesChanged) {
+                seenStates = mergePlan.seenStates;
+                saveSeenStates();
+            }
+            if (mergePlan.mods) updateOptions(mergePlan.options);
+            return;
+        } catch (error) {
+            // A WASM runtime/serialization failure must not block a valid import.
+            // The legacy path below remains the compatibility fallback.
+            console.warn('[RSS Live Links] Rust config merge fallback:', error);
+        }
+    }
 	var newConfig = JSON.parse(configJSON);
 	var id = newConfig.id
 	if (id != "RSS Live Links") {

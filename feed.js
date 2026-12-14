@@ -96,6 +96,24 @@ Feed.prototype.setMaxItems = function(maxEnts) {
 Feed.prototype._trimStoredItems = function() {
 	var data = this.data;
 	if (!data || !data.itemGuids || !data.itemsByGuid) return;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.trim_feed_items_json) {
+        try {
+            var trimmed = JSON.parse(rust.trim_feed_items_json(
+                JSON.stringify(data.itemGuids),
+                JSON.stringify(data.itemsByGuid),
+                this.maxItems
+            ));
+            if (trimmed.trimmed) {
+                data.itemGuids = trimmed.itemGuids;
+                data.itemsByGuid = trimmed.itemsByGuid;
+                this.itemsSize = trimmed.itemsSize;
+            }
+            return;
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust item retention fallback:', error);
+        }
+    }
 	var max = this.maxItems;
 	if (typeof max !== 'number' || isNaN(max) || max < 0) return;
 	var limit = Math.max(1, max) * 2;
@@ -182,6 +200,16 @@ Feed.prototype.getItems = function() {
 
 Feed.prototype.getSeenStates = function() {
 	var states = this.deletedSeenStates.getSeenStates();
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.merge_seen_states_json) {
+        try {
+            return JSON.parse(rust.merge_seen_states_json(
+                JSON.stringify(states), JSON.stringify(this._seenStates || {})
+            ));
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust seen-state merge fallback:', error);
+        }
+    }
 	for (var guid in this._seenStates) {
 		states[guid] = this._seenStates[guid];
 	}
@@ -194,6 +222,17 @@ Feed.prototype._init = function() {
 }
 
 Feed.prototype.setExpireTimeTTL = function() {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.calculate_expire_time_ms_wasm) {
+        var pubDateMs = this.data.pubDate ? new Date(this.data.pubDate.toString()).getTime() : null;
+        var expireMs = rust.calculate_expire_time_ms_wasm(
+            this.updated.getTime(), pubDateMs,
+            Number(this.data.ttl) || 0, Number(this.defaultTtl) || 0,
+            null, Date.now()
+        );
+        this.expire = new Date(expireMs);
+        return;
+    }
 	var ittl = 5;
 	if (this.data.ttl > 0) {
 		ittl = this.data.ttl;
@@ -217,9 +256,16 @@ Feed.prototype.setExpireTime = function() {
 	if (this.refreshTime == "TTL") {
 		this.setExpireTimeTTL()
 	} else {
-		var myDate=new Date();
-		myDate.setTime(this.updated.getTime()+(60000 * this.refreshTime));
-		this.expire = myDate;
+        var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        if (rust && rust.calculate_expire_time_ms_wasm) {
+            this.expire = new Date(rust.calculate_expire_time_ms_wasm(
+                this.updated.getTime(), null, 0, 0, Number(this.refreshTime), Date.now()
+            ));
+        } else {
+			var myDate=new Date();
+			myDate.setTime(this.updated.getTime()+(60000 * this.refreshTime));
+			this.expire = myDate;
+        }
 	}
 }
 
@@ -231,7 +277,10 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 		// 此时不能再拒绝，否则该订阅会永久停在 updating，手动刷新也会被
 		// 静默忽略（弹窗只能看到旧错误），只有重载扩展才恢复。
 		var myTimeout = (this.networkTimeout > 0 ? this.networkTimeout : parseInt(dfltTimeout, 10)) || 0;
-		var staleAfterMs = Math.max(90000, (myTimeout > 0 ? myTimeout * 3000 : 120000) + 30000);
+		var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        var staleAfterMs = rust && rust.stale_request_threshold_ms_wasm
+            ? rust.stale_request_threshold_ms_wasm(myTimeout)
+            : Math.max(90000, (myTimeout > 0 ? myTimeout * 3000 : 120000) + 30000);
 		var startedAt = this._loadStartedAt || 0;
 		if (startedAt && (Date.now() - startedAt) < staleAfterMs) {
 			console.warn("Feed " + this.name + ": Rejecting load request - already loading");
@@ -243,14 +292,18 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 			return;
 		}
 		console.warn("Feed " + this.name + ": previous load appears stuck, restarting");
-		this._requestGeneration = (this._requestGeneration || 0) + 1;
+		this._requestGeneration = (rust && rust.next_request_generation_wasm)
+            ? rust.next_request_generation_wasm(this._requestGeneration || 0)
+            : (this._requestGeneration || 0) + 1;
 		this.updating = false;
 		this._loadStartedAt = 0;
 	}
 
 	this.updating = true;
 	this._loadStartedAt = Date.now();
-	this._requestGeneration = (this._requestGeneration || 0) + 1;
+	this._requestGeneration = (rust && rust.next_request_generation_wasm)
+        ? rust.next_request_generation_wasm(this._requestGeneration || 0)
+        : (this._requestGeneration || 0) + 1;
 	this._updatingGeneration = this._requestGeneration;
 
 	if (this.networkTimeout > 0) {
@@ -259,7 +312,11 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 
 	// 代理优先：每 10 次强制试一次直连，网络恢复后能自动回到直连
 	var usePreferProxy = !!this.preferProxy;
-	if (usePreferProxy) {
+    if (rust && rust.proxy_request_decision_json) {
+        var proxyDecision = JSON.parse(rust.proxy_request_decision_json(usePreferProxy, this._proxyLoads || 0));
+        usePreferProxy = proxyDecision.usePreferProxy;
+        this._proxyLoads = proxyDecision.proxyLoads;
+    } else if (usePreferProxy) {
 		this._proxyLoads = (this._proxyLoads || 0) + 1;
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
@@ -272,6 +329,15 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 //
 // 记录代理偏好：代理成功则记住；直连成功即撤销（说明已能直连）
 Feed.prototype._trackProxyPreference = function(data) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.proxy_preference_after_result_json) {
+        var decision = JSON.parse(rust.proxy_preference_after_result_json(
+            !!this.preferProxy, this._proxyLoads || 0, !!data.usedProxy
+        ));
+        this.preferProxy = decision.usePreferProxy;
+        this._proxyLoads = decision.proxyLoads;
+        return;
+    }
 	if (data.usedProxy) {
 		this.preferProxy = true;
 	} else if (this.preferProxy) {
@@ -356,7 +422,10 @@ Feed.prototype.endUpdate = function(changed) {
 	if (this.error) {
 		this._failCount = (this._failCount || 0) + 1;
 		var normalDelay = this.expire.getTime() - this.updated.getTime();
-		var retryDelay = Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
+		var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        var retryDelay = rust && rust.retry_delay_ms_wasm
+            ? rust.retry_delay_ms_wasm(this._failCount, normalDelay)
+            : Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
 		this.expire = new Date(this.updated.getTime() + retryDelay);
 	} else {
 		this._failCount = 0;
@@ -548,21 +617,35 @@ Feed.prototype._setState  = function() {
 	var oldUnseenCount = this._unseenCount;
 	var oldUnreadCount = this._unreadCount;
 
-	this._unseenCount = 0;
-	this._unreadCount = 0;
-	
-	var len = this.getItemCount();
-	var state;
-	for (var i = 0; i < len; ++i) {
-		state = this._seenStates[this.data.itemGuids[i]];
-		state = state ? state : 0;
-		if (state < 2) {
-			this._unreadCount++;
-			if (state < 1) {
-				this._unseenCount++;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    var counts = null;
+    if (rust && rust.count_seen_states_json) {
+        try {
+            counts = JSON.parse(rust.count_seen_states_json(
+                JSON.stringify(this.data.itemGuids || []),
+                JSON.stringify(this._seenStates || {})
+            ));
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust seen-state counter fallback:', error);
+        }
+    }
+    if (counts) {
+        this._unseenCount = counts.unseenCount;
+        this._unreadCount = counts.unreadCount;
+    } else {
+		this._unseenCount = 0;
+		this._unreadCount = 0;
+		var len = this.getItemCount();
+		var state;
+		for (var i = 0; i < len; ++i) {
+			state = this._seenStates[this.data.itemGuids[i]];
+			state = state ? state : 0;
+			if (state < 2) {
+				this._unreadCount++;
+				if (state < 1) this._unseenCount++;
 			}
 		}
-	}
+    }
 	if (this.unseenStateCallback &&
 		((oldUnseenCount == 0 && this._unseenCount != 0) 
 	  || (oldUnseenCount != 0 && this._unseenCount == 0))) {
@@ -577,8 +660,17 @@ Feed.prototype._setState  = function() {
 
 Feed.prototype.setSeen = function(guid) {
 	var state = this._seenStates[guid];
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.seen_state_transition_json) {
+        var transition = JSON.parse(rust.seen_state_transition_json(Number(state) || 0, 'setSeen'));
+        if (transition.unseenDelta) {
+            this._seenStates[guid] = transition.state;
+            this._unseenCount = Math.max(0, this._unseenCount + transition.unseenDelta);
+            if (this._unseenCount === 0 && this.unseenStateCallback) this._fireCallback(this.unseenStateCallback);
+        }
+        return;
+    }
 	if (!state) {
-		// 先落状态再减计数：回调（会序列化快照推给 popup）时数据才是自洽的
 		this._seenStates[guid] = 1;
 		this._decrementUnseen();
 	}
@@ -590,38 +682,47 @@ Feed.prototype.isSeen = function(guid) {
 
 Feed.prototype.setRead = function(guid) {
 	var state = this._seenStates[guid];
-	state = state ? state :0;
+	state = state ? state : 0;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.seen_state_transition_json) {
+        var transition = JSON.parse(rust.seen_state_transition_json(Number(state) || 0, 'setRead'));
+        if (transition.unreadDelta) {
+            var wasUnseen = state < 1;
+            this._seenStates[guid] = transition.state;
+            this._unseenCount = Math.max(0, this._unseenCount + transition.unseenDelta);
+            this._unreadCount = Math.max(0, this._unreadCount + transition.unreadDelta);
+            if (wasUnseen && this._unseenCount === 0 && this.unseenStateCallback) this._fireCallback(this.unseenStateCallback);
+            if (this._unreadCount === 0 && this.unreadStateCallback) this._fireCallback(this.unreadStateCallback);
+        }
+        return;
+    }
 	if (state < 2) {
 		var wasUnseen = (state < 1);
 		this._seenStates[guid] = 2;
-		if (wasUnseen) {
-			this._unseenCount = this._unseenCount > 0 ? this._unseenCount - 1 : 0;
-		}
+		if (wasUnseen) this._unseenCount = this._unseenCount > 0 ? this._unseenCount - 1 : 0;
 		this._unreadCount = this._unreadCount > 0 ? this._unreadCount - 1 : 0;
-		/*
-		 * 两个计数都更新完之后再触发回调。原实现是先减 unseen 并立即回调，
-		 * 此刻 unread 尚未减少，推给 popup 的快照会带着过期的未读数，
-		 * 覆盖 popup 本地已正确更新的状态（表现为标题要再点一次才变）。
-		 */
-		if (wasUnseen && this._unseenCount == 0 && this.unseenStateCallback) {
-			this._fireCallback(this.unseenStateCallback);
-		}
-		if (this._unreadCount == 0 && this.unreadStateCallback) {
-			this._fireCallback(this.unreadStateCallback);
-		}
+		if (wasUnseen && this._unseenCount == 0 && this.unseenStateCallback) this._fireCallback(this.unseenStateCallback);
+		if (this._unreadCount == 0 && this.unreadStateCallback) this._fireCallback(this.unreadStateCallback);
 	}
 }
 
 Feed.prototype.unsetRead = function(guid) {
 	var state = this._seenStates[guid];
 	state = state ? state : 0;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.seen_state_transition_json) {
+        var transition = JSON.parse(rust.seen_state_transition_json(Number(state) || 0, 'unsetRead'));
+        if (transition.unreadDelta) {
+            this._seenStates[guid] = transition.state;
+            this._unreadCount += transition.unreadDelta;
+            if (this._unreadCount === 1 && this.unreadStateCallback) this._fireCallback(this.unreadStateCallback);
+        }
+        return;
+    }
 	if (state == 2) {
-		// 同样先落状态，保证回调时的快照自洽
 		this._seenStates[guid] = 1;
 		this._unreadCount++;
-		if (this._unreadCount == 1 && this.unreadStateCallback) {
-			this._fireCallback(this.unreadStateCallback);
-		}
+		if (this._unreadCount == 1 && this.unreadStateCallback) this._fireCallback(this.unreadStateCallback);
 	}
 }
 
@@ -649,15 +750,47 @@ function DeletedSeenStates () {
 
 	this.addDeletedState = function(guid, state) {
 		if (state > 0) {
-			if (!deletedStates[guid]) {
-				deletedCount++;
-			}
+            var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+            if (rust && rust.add_deleted_state_json) {
+                try {
+                    var added = JSON.parse(rust.add_deleted_state_json(
+                        JSON.stringify(deletedGuids), JSON.stringify(deletedStates),
+                        deletedCount, guid, state
+                    ));
+                    deletedGuids = added.deletedGuids;
+                    deletedStates = added.deletedStates;
+                    deletedCount = added.deletedCount;
+                    return;
+                } catch (error) {
+                    console.warn('[RSS Live Links] Rust deleted-state add fallback:', error);
+                }
+            }
+			if (!deletedStates[guid]) deletedCount++;
 			deletedGuids.unshift(guid);
 			deletedStates[guid] = state;
 		}
 	}
 
 	this.trim = function (size) {
+        var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+        if (rust && rust.trim_deleted_states_json) {
+            try {
+                var trimmed = JSON.parse(rust.trim_deleted_states_json(
+                    JSON.stringify(deletedGuids),
+                    JSON.stringify(deletedStates),
+                    deletedCount,
+                    size
+                ));
+                if (trimmed.trimmed) {
+                    deletedGuids = trimmed.deletedGuids;
+                    deletedStates = trimmed.deletedStates;
+                    deletedCount = trimmed.deletedCount;
+                }
+                return;
+            } catch (error) {
+                console.warn('[RSS Live Links] Rust deleted-state retention fallback:', error);
+            }
+        }
 		var deletedLen = deletedGuids.length;
 		if (deletedCount > size || deletedLen > (size * 1.5)) {
 			var newDeletedGuids = [];

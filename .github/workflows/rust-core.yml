@@ -1,0 +1,103 @@
+name: Rust core and WebAssembly
+
+on:
+  push:
+    branches: [main, "rust-migration/**"]
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-core.yml"
+      - "feedWorker.js"
+      - "feed.js"
+      - "bookmarks.js"
+      - "background.js"
+      - "rust-loader.js"
+      - "background.html"
+      - "manifest.json"
+      - "build-rust-wasm.cmd"
+      - "tests/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-core.yml"
+      - "feedWorker.js"
+      - "feed.js"
+      - "bookmarks.js"
+      - "background.js"
+      - "rust-loader.js"
+      - "background.html"
+      - "manifest.json"
+      - "build-rust-wasm.cmd"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain and WASM target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Run native Rust tests
+        working-directory: rust
+        run: cargo test --workspace
+      - name: Build WASM release module
+        working-directory: rust
+        run: cargo build --workspace --release --target wasm32-unknown-unknown
+      - name: Install matching wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate browser ES module bindings
+        working-directory: rust
+        run: |
+          wasm-bindgen \
+            --target web \
+            --out-dir ../wasm \
+            --out-name rssll_wasm \
+            target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+          wasm-bindgen \
+            --target nodejs \
+            --out-dir target/node-bindings \
+            --out-name rssll_wasm \
+            target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+      - name: Run compiled WASM parity tests
+        run: node --test tests/wasm-core.test.js
+      - name: Validate generated and extension JavaScript
+        run: |
+          node --input-type=module --check < wasm/rssll_wasm.js
+          node --check feedWorker.js
+          node --check feed.js
+          node --check bookmarks.js
+          node --check background.js
+          node --check rust-loader.js
+      - name: Package complete unpacked extension
+        run: |
+          mkdir -p package/wasm
+          git archive HEAD | tar -x -C package
+          cp wasm/* package/wasm/
+          test -f package/manifest.json
+          test -f package/wasm/rssll_wasm.js
+          test -f package/wasm/rssll_wasm_bg.wasm
+          (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)
+          unzip -t rss-live-links-mv3-rust-wasm.zip
+      - name: Upload generated extension WASM assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssll-wasm-extension-assets
+          path: wasm/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload installable extension package
+        uses: actions/upload-artifact@v4
+        with:
+          name: rss-live-links-mv3-rust-wasm
+          path: rss-live-links-mv3-rust-wasm.zip
+          if-no-files-found: error
+          retention-days: 14

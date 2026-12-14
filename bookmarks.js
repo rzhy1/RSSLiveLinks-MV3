@@ -436,6 +436,62 @@ function performFolderUpdates(doneData, bookmarks) {
 		return;
 	}
 
+    // Rust computes the deterministic diff; all Chrome bookmark API calls stay in JS.
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.plan_bookmark_updates_json) {
+        var rustPlan = null;
+        try {
+            var planItems = items.map(function (item) {
+                return {
+                    bookmarkId: item.bookmarkId == undefined ? null : String(item.bookmarkId),
+                    added: !!item.added,
+                    moved: !!item.moved,
+                    modified: !!item.modified,
+                    title: getItemTitle(item)
+                };
+            });
+            var planBookmarks = bookmarks.map(function (bookmark) {
+                return { id: String(bookmark.id), title: bookmark.title || '' };
+            });
+            rustPlan = JSON.parse(rust.plan_bookmark_updates_json(
+                JSON.stringify(planItems), JSON.stringify(planBookmarks)
+            ));
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust bookmark planner fallback:', error);
+        }
+        if (rustPlan) {
+            doneData.toDo = rustPlan.toDo;
+            if (rustPlan.toDo <= 0) {
+                finishedBookmarkUpdate(doneData, "nothing to do");
+                return;
+            }
+            var rustFolderId = folderIds[feed.url];
+            rustPlan.actions.forEach(function (action) {
+                try {
+                    if (action.kind === 'create') {
+                        createBookmark(rustFolderId, items[action.index], action.index, doneData, "create");
+                    } else if (action.kind === 'move') {
+                        callBookmarks('move', [action.bookmarkId, {parentId: rustFolderId, index: action.index}], function () {
+                            finishedBookmarkUpdate(doneData, "move");
+                        });
+                    } else if (action.kind === 'update') {
+                        callBookmarks('update', [action.bookmarkId, {title: action.title}], function () {
+                            finishedBookmarkUpdate(doneData, "update");
+                        });
+                    } else if (action.kind === 'delete') {
+                        callBookmarks('remove', [action.bookmarkId], function () {
+                            finishedBookmarkUpdate(doneData, "delete");
+                        });
+                    }
+                } catch (error) {
+                    console.error("Error executing Rust bookmark plan action '" + action.kind + "': " + error);
+                    finishedBookmarkUpdate(doneData, action.kind);
+                }
+            });
+            return;
+        }
+    }
+
 	//Collect the bookmark IDs on the items
 	items.forEach(function(item) {
 		if (item.bookmarkId != undefined) {

@@ -1,0 +1,19 @@
+[package]
+name = "rssll-core"
+version = "0.1.0"
+description = "Platform-independent data core for RSS Live Links MV3"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[lints]
+workspace = true
