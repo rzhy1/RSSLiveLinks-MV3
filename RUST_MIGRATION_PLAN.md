@@ -113,12 +113,12 @@ tests/
 
 1. **阶段一：审查和基线（当前阶段）**  
    完成模块盘点、关键调用链、测试覆盖清单、Rust 接口边界、许可/依赖风险；补齐迁移计划文档。暂不改变现有扩展运行行为。
-2. **阶段二：Rust Core 骨架与解析黄金测试**  
-   新建 Cargo workspace 和 WASM 最小加载验证；建立 RSS 2.0、Atom、RDF/RSS 1.0、JSON Feed、命名空间、CDATA、HTML 实体、异常 XML、空响应等 fixtures。先对齐现有 JS 输出。
-3. **阶段三：Feed 模型、归一化、指纹与去重**  
-   迁移 Feed/Item 纯数据结构、URL 解析、GUID 回退策略、条目指纹、变更检测；使用双实现对照，未通过不切换默认路径。
-4. **阶段四：刷新状态机与网络策略**  
-   迁移 generation、刷新决策、失败退避、代理偏好和重试策略；JS 继续实际执行 fetch/XHR。验证 200/304/4xx/5xx/522、超时、断网、并发和旧响应竞态。
+2. **阶段二：Rust Core 与 WASM 接入（核心实现已完成，实机验收待做）**  
+   已建立 Cargo workspace、wasm-bindgen 接口、Windows 构建脚本和 WASM 加载器；Rust 已实现源文本哈希、RSS 2.0/Atom/RDF 1.0/JSON Feed 解析、条目指纹/差异、未读/已读计数、状态迁移、TTL/重试/代理策略。保留 JS 回退路径。后续完成 Edge/Chrome 实机加载和全量 Feed 样本差异对照。
+3. **阶段三：Feed 模型、归一化、指纹与去重（进行中）**  
+   FeedItem/FeedMetadata 数据结构、URL 解析、GUID 回退策略、条目指纹和差异计算已进入 Rust；继续补齐字段兼容、GUID 边界和历史存储样本对照，再扩大默认 Rust 覆盖范围。
+4. **阶段四：刷新状态机与网络策略（部分纯函数已迁移）**  
+   generation、TTL、失败退避、代理偏好和第十轮强制直连决策已提供 Rust/WASM 实现；继续迁移刷新生命周期和策略决策。JS 继续实际执行 fetch/XHR。验证 200/304/4xx/5xx/522、超时、断网、并发和旧响应竞态。
 5. **阶段五：书签/存储/消息适配**  
    将书签差异计划、配置转换和消息数据模型迁移；浏览器 API 调用仍由 JS 执行。提供旧数据兼容、导入导出和回滚验证。
 6. **阶段六：UI 与发布打包评估**  
@@ -146,4 +146,4 @@ tests/
 - [x] 增加 RSS 2.0、Atom 1.0、JSON Feed、非法 XML fixtures，以及 Feed 差异/哈希行为基线测试。
 - [ ] 完成 Cargo/WASM 最小构建与 Edge 加载验证（属于第二阶段，不在第一阶段验收范围内）。
 
-**当前状态：第一阶段源码审查、调用链、哈希核查、迁移边界和 Node 行为基线已完成；尚未开始将生产业务代码迁入 Rust。Cargo/WASM 最小验证作为第二阶段首项工作。详细结果见 `RUST_MIGRATION_BASELINE.md`。**
+**当前状态：第一阶段审查已完成；Rust/WASM 核心解析、条目差异、刷新策略及已读状态已有实现，并通过原生/WASM/Node CI。扩展运行时已具备优先调用 Rust、失败回退 JS 的接入路径。尚未完成 Edge/Chrome 实机验收、全量历史 Feed 对照、书签/存储/消息层迁移和发布包验证。详细结果见 `RUST_MIGRATION_BASELINE.md`。**
