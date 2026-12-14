@@ -10,6 +10,7 @@ on:
       - "background.html"
       - "background.js"
       - "feedWorker.js"
+      - "popup.js"
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +41,7 @@ jobs:
         run: |
           node --check background.js
           node --check feedWorker.js
+          node --check popup.js
           node --check benchmarks/edge/extension-probe.js
       - name: Run parser parity and browser benchmark
         run: node benchmarks/edge/run-headless.mjs
