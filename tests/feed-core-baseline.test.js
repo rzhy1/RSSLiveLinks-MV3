@@ -56,6 +56,9 @@ test('fallback source hash is deterministic and explicitly names its non-cryptog
   assert.equal(first, second);
   assert.match(first, /^sync_[0-9a-f]+_\d+$/);
   assert.notEqual(first, core.sha256Sync('<rss><channel><title>x</title></channel></rss>'));
+  assert.equal(core.sha256Sync('你好'), 'sync_9f61d_2');
+  assert.equal(core.sha256Sync('😀'), 'sync_1b0d63_2');
+  assert.equal(core.sha256Sync('A😀B'), 'sync_3642b5e_4');
 });
 
 test('item diff assigns deterministic fingerprint suffixes to duplicate GUID entries', () => {
