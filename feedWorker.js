@@ -69,7 +69,60 @@ function endUpdate (data, changed) {
 	}
 }
 
+
 function handleResponse(data, doc, txt) {
+    var ready = (typeof window !== 'undefined' && window.RSSLLRustReady)
+        ? window.RSSLLRustReady
+        : Promise.resolve(null);
+    Promise.resolve(ready).then(function (rust) {
+        if (rust && typeof rust.parse_feed_json === 'function') {
+            handleResponseWithRust(data, txt, rust);
+        } else {
+            handleResponseLegacy(data, doc, txt);
+        }
+    }).catch(function (error) {
+        data.response.error = "Feed processing error: " + error.message;
+        endUpdate(data, false);
+    });
+}
+
+function handleResponseWithRust(data, txt, rust) {
+    try {
+        if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
+        var cleaned = txt.replace(/^\\uFEFF/, '').trim();
+        var parsed = JSON.parse(rust.parse_feed_json(
+            cleaned,
+            data.url,
+            (data.feed && data.feed.faviconURL) || null
+        ));
+        if (!hasContentChanged(data, cleaned, null)) {
+            endUpdate(data, false);
+            return;
+        }
+
+        var responseFeed = data.response.feed;
+        var metadata = parsed.metadata || {};
+        if (metadata.feedTitle) responseFeed.feedTitle = trim11(metadata.feedTitle);
+        responseFeed.moreStories = metadata.moreStories || getRootURL(data.url);
+        if (metadata.faviconUrl) responseFeed.faviconURL = metadata.faviconUrl;
+        responseFeed.ttl = Number(metadata.ttl) || 0;
+        responseFeed.pubDate = metadata.pubDate ? createDate(metadata.pubDate) : new Date();
+
+        var newItems = (parsed.items || []).map(function (item) {
+            item.pubDate = item.pubDate
+                ? createDate(item.pubDate)
+                : (responseFeed.pubDate || new Date());
+            return item;
+        });
+        endUpdate(data, processItems(data, newItems));
+    } catch (error) {
+        var stack = error.stack ? error.stack.split('\\n').slice(0, 5).join('\\n') : 'No stack trace';
+        data.response.error = "Feed processing error: " + error.message + "\\n" + stack;
+        endUpdate(data, false);
+    }
+}
+
+function handleResponseLegacy(data, doc, txt) {
 	try {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
 
@@ -127,8 +180,10 @@ function handleError(data, errorText) {
 // ===================================================================
 
 function hasContentChanged(data, txt, txtHash) {
-    // Use pre-computed hash if available, otherwise compute sync hash
-    var newHash = txtHash || sha256Sync(txt);
+    // Use the Rust implementation when the WASM module is ready; preserve the
+    // original JavaScript hash as a no-build / unsupported-browser fallback.
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    var newHash = txtHash || (rust && rust.source_hash ? rust.source_hash(txt) : sha256Sync(txt));
     if (data.feed.txtHash === newHash) return false;
     data.response.feed.txtHash = newHash;
     return true;
@@ -294,9 +349,28 @@ function contentFingerprint(item) {
 
 function processItems(data, newItems) {
     var response = data.response;
-	var feed = data.feed;
-	var responseFeed = response.feed;
-	responseFeed.updateCycleId++;
+    var feed = data.feed;
+    var responseFeed = response.feed;
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && typeof rust.diff_items_json === 'function') {
+        var rustDiff = JSON.parse(rust.diff_items_json(
+            JSON.stringify(feed.itemGuids || []),
+            JSON.stringify(feed.itemsByGuid || {}),
+            JSON.stringify(newItems || []),
+            Number(responseFeed.updateCycleId) || 0
+        ));
+        responseFeed.updateCycleId = rustDiff.updateCycleId;
+        responseFeed.stats = rustDiff.stats;
+        if (rustDiff.changed) {
+            responseFeed.itemsByGuid = rustDiff.itemsByGuid;
+            responseFeed.itemGuids = rustDiff.itemGuids;
+            responseFeed.deletedItems = rustDiff.deletedItems;
+        } else {
+            response.metadataChanged = true;
+        }
+        return !!rustDiff.changed;
+    }
+    responseFeed.updateCycleId++;
 
 	var newItemGuids = [];
 	var newItemsByGuid = {};
