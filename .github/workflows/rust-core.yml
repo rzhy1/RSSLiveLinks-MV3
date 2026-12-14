@@ -11,6 +11,7 @@ on:
       - "background.html"
       - "manifest.json"
       - "build-rust-wasm.cmd"
+      - "tests/**"
   pull_request:
     branches: [main]
     paths:
@@ -54,10 +55,18 @@ jobs:
             --out-dir ../wasm \
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+          wasm-bindgen \
+            --target nodejs \
+            --out-dir target/node-bindings \
+            --out-name rssll_wasm \
+            target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+      - name: Run compiled WASM parity tests
+        run: node --test tests/wasm-core.test.js
       - name: Validate generated and extension JavaScript
         run: |
           node --input-type=module --check < wasm/rssll_wasm.js
           node --check feedWorker.js
+          node --check feed.js
           node --check rust-loader.js
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
