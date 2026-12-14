@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const wasm = require('../rust/target/node-bindings/rssll_wasm.js');
+const fixtures = path.join(__dirname, 'fixtures');
+
+function fixture(name) {
+  return fs.readFileSync(path.join(fixtures, name), 'utf8');
+}
+
+test('WASM source hash preserves persisted JavaScript hash values', () => {
+  assert.equal(wasm.source_hash('你好'), 'sync_9f61d_2');
+  assert.equal(wasm.source_hash('😀'), 'sync_1b0d63_2');
+  assert.equal(wasm.source_hash('<rss><channel/></rss>'), 'sync_6a5ab683_21');
+});
+
+test('WASM parser handles RSS 2.0, Atom 1.0 and JSON Feed fixtures', () => {
+  const rss = JSON.parse(wasm.parse_feed_json(fixture('rss20.xml'), 'https://example.com/feed.xml', null));
+  assert.equal(rss.metadata.feedTitle, 'RSS 2.0 fixture');
+  assert.equal(rss.items[0].url, 'https://example.com/posts/one');
+  assert.match(rss.items[0].description, /& and <markup>/);
+
+  const atom = JSON.parse(wasm.parse_feed_json(fixture('atom10.xml'), 'https://example.com/atom.xml', null));
+  assert.equal(atom.metadata.moreStories, 'https://example.com/');
+  assert.equal(atom.items[0].url, 'https://example.com/posts/atom');
+
+  const json = JSON.parse(wasm.parse_feed_json(fixture('jsonfeed.json'), 'https://example.com/feed.json', null));
+  assert.equal(json.metadata.feedTitle, 'JSON Feed fixture');
+  assert.equal(json.items[0].guid, 'json-item-1');
+  assert.equal(json.items[0].description, 'JSON Feed body');
+});
+
+test('WASM item diff preserves stable keys and update statistics', () => {
+  const oldItems = {
+    keep: { guid: 'keep', title: 'Before', url: 'https://example.com/a', description: 'old' }
+  };
+  const incoming = [
+    { guid: 'keep', title: 'After', url: 'https://example.com/a', description: 'new' },
+    { guid: 'new', title: 'New', url: 'https://example.com/b', description: 'body' }
+  ];
+  const result = JSON.parse(wasm.diff_items_json(
+    JSON.stringify(['keep', 'removed']),
+    JSON.stringify(oldItems),
+    JSON.stringify(incoming),
+    11
+  ));
+  assert.equal(result.changed, true);
+  assert.equal(result.updateCycleId, 12);
+  assert.deepEqual(result.stats, { additions: 1, deletions: 1, moves: 0, mods: 1 });
+  assert.deepEqual(result.itemGuids, ['keep', 'new']);
+  assert.deepEqual(result.deletedItems, ['removed']);
+});
+
+test('WASM Feed state helpers preserve seen/read counters and retry decisions', () => {
+  const counts = JSON.parse(wasm.count_seen_states_json(
+    JSON.stringify(['new', 'seen', 'read']),
+    JSON.stringify({ seen: 1, read: 2 })
+  ));
+  assert.deepEqual(counts, { unseenCount: 1, unreadCount: 2 });
+
+  const read = JSON.parse(wasm.seen_state_transition_json(0, 'setRead'));
+  assert.deepEqual(read, { state: 2, unseenDelta: -1, unreadDelta: -1 });
+  assert.equal(wasm.retry_delay_ms_wasm(3, 3600000), 240000);
+  assert.equal(wasm.stale_request_threshold_ms_wasm(0), 150000);
+  assert.equal(wasm.next_request_generation_wasm(9), 10);
+});
