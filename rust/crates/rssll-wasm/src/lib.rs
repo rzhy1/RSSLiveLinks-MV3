@@ -156,7 +156,9 @@ mod tests {
         assert!(super::is_likely_feed_content_wasm("<rss><channel><item/></channel></rss>"));
         assert_eq!(super::normalize_url_wasm("http://EXAMPLE.com/a/"), "https://example.com/a");
     }
-\n    #[test]\n    fn bookmark_plan_is_available_to_javascript() {
+
+    #[test]
+    fn bookmark_plan_is_available_to_javascript() {
         let plan = super::plan_bookmark_updates_json(
             r#"[{"bookmarkId":"a","modified":true,"title":"A"}]"#,
             r#"[{"id":"a","title":"Old"}]"#,
