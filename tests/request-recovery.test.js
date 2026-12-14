@@ -110,3 +110,30 @@ test('late response from an older generation cannot mutate Feed state', () => {
   assert.equal(errors, 0);
   assert.equal(updates, 0);
 });
+
+
+test('Rust parser rejection falls back to the legacy browser parser without changing the hash first', () => {
+  const context = loadScript('feedWorker.js', {
+    window: { RSSLLRust: null },
+    URL
+  });
+  const calls = [];
+  context.handleResponseLegacy = (data, doc, txt) => calls.push({ data, doc, txt });
+  const data = {
+    url: 'https://example.com/feed.xml',
+    feed: { faviconURL: '' },
+    response: { feed: { txtHash: 'old-hash' } }
+  };
+  const rust = {
+    parse_feed_json: () => { throw new Error('unsupported XML construct'); }
+  };
+
+  context.handleResponseWithRust(data, '<rss><channel/></rss>', rust);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].data, data);
+  assert.equal(calls[0].doc, null);
+  assert.equal(calls[0].txt, '<rss><channel/></rss>');
+  assert.equal(data.response.feed.txtHash, undefined);
+  assert.equal(data.response.error, undefined);
+});
