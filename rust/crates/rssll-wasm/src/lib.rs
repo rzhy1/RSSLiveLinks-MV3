@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 use rssll_core::{diff_items, parse_feed, FeedItem};
+use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
 #[wasm_bindgen]
@@ -39,6 +40,69 @@ pub fn diff_items_json(
     serde_json::to_string(&diff).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+
+/// Recomputes unread/unseen counters from the persisted GUID and seen-state maps.
+#[wasm_bindgen]
+pub fn count_seen_states_json(item_guids_json: &str, seen_states_json: &str) -> Result<String, JsValue> {
+    let guids: Vec<String> = serde_json::from_str(item_guids_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let states: HashMap<String, u8> = serde_json::from_str(seen_states_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let counts = count_seen_states(&guids, &states);
+    serde_json::to_string(&counts).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Calculates one seen/read state transition; JavaScript remains responsible for callbacks.
+#[wasm_bindgen]
+pub fn seen_state_transition_json(current: u8, operation: &str) -> String {
+    serde_json::to_string(&seen_state_transition(current, operation)).unwrap_or_else(|_| "{}".into())
+}
+
+#[wasm_bindgen]
+pub fn calculate_expire_time_ms_wasm(
+    updated_ms: f64,
+    pub_date_ms: Option<f64>,
+    feed_ttl_minutes: f64,
+    default_ttl_minutes: f64,
+    refresh_minutes: Option<f64>,
+    now_ms: f64,
+) -> f64 {
+    calculate_expire_time_ms(
+        updated_ms as i64,
+        pub_date_ms.map(|value| value as i64),
+        feed_ttl_minutes as i64,
+        default_ttl_minutes as i64,
+        refresh_minutes,
+        now_ms as i64,
+    ) as f64
+}
+
+#[wasm_bindgen]
+pub fn retry_delay_ms_wasm(fail_count: u32, normal_delay_ms: f64) -> f64 {
+    retry_delay_ms(fail_count, normal_delay_ms as i64) as f64
+}
+
+#[wasm_bindgen]
+pub fn stale_request_threshold_ms_wasm(timeout_seconds: f64) -> f64 {
+    stale_request_threshold_ms(timeout_seconds as i64) as f64
+}
+
+#[wasm_bindgen]
+pub fn next_request_generation_wasm(current: f64) -> f64 {
+    next_request_generation(current.max(0.0) as u64) as f64
+}
+
+#[wasm_bindgen]
+pub fn proxy_request_decision_json(prefer_proxy: bool, proxy_loads: u32) -> String {
+    serde_json::to_string(&proxy_request_decision(prefer_proxy, proxy_loads)).unwrap_or_else(|_| "{}".into())
+}
+
+#[wasm_bindgen]
+pub fn proxy_preference_after_result_json(prefer_proxy: bool, proxy_loads: u32, used_proxy: bool) -> String {
+    serde_json::to_string(&proxy_preference_after_result(prefer_proxy, proxy_loads, used_proxy))
+        .unwrap_or_else(|_| "{}".into())
+}
+
 /// Exposes a stable adapter version for startup diagnostics and parity checks.
 #[wasm_bindgen]
 pub fn core_version() -> String {
@@ -53,6 +117,17 @@ mod tests {
     fn adapter_delegates_to_the_shared_core() {
         assert_eq!(source_hash("abc"), "sync_17862_3");
         assert_eq!(core_version(), "0.1.0");
+    }
+
+
+    #[test]
+    fn state_helpers_are_exposed_to_javascript() {
+        let counts = super::count_seen_states_json(r#"["a","b"]"#, r#"{"a":1}"#).unwrap();
+        assert!(counts.contains("\"unseenCount\":1"));
+        assert!(counts.contains("\"unreadCount\":2"));
+        let transition = super::seen_state_transition_json(0, "setRead");
+        assert!(transition.contains("\"unreadDelta\":-1"));
+        assert_eq!(super::retry_delay_ms_wasm(2, 3_600_000.0), 120_000.0);
     }
 
     #[test]
