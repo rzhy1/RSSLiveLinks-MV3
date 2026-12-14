@@ -70,3 +70,5 @@
 
 
 Validation note: benchmark and retry-path regression tests are part of this candidate's CI checks.
+
+Validation rerun requested after correcting test assertion.
