@@ -86,10 +86,15 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
-    if (priority) {
-        // 手动刷新：丢掉同一地址尚未开始的旧请求（其响应已因 generation
-        // 变化被忽略），再插到队首，避免网络恢复后仍排在大量旧请求后面。
-        this.requestQueue = this.requestQueue.filter(function(item) { return item.url !== url; });
+    // 同一订阅只允许一个待执行任务。手动刷新可将旧的排队任务提升到队首；
+    // 普通自动调度遇到重复 URL 则直接合并，避免队列堆积和过期请求抢占并发槽。
+    const queuedIndex = this.requestQueue.findIndex(function(item) { return item.url === url; });
+    if (queuedIndex >= 0) {
+        if (priority) {
+            this.requestQueue.splice(queuedIndex, 1);
+            this.requestQueue.unshift(requestData);
+        }
+    } else if (priority) {
         this.requestQueue.unshift(requestData);
     } else {
         this.requestQueue.push(requestData);
@@ -192,7 +197,13 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
             durationMs: Date.now() - startedAt,
             reason: errMessage
         });
-        // 同一并发槽位继续用 XHR 重试一次直连，再按原逻辑切换代理
+        // 明确的客户端/限流响应不应再次直连或转交公共代理：
+        // 404/410 是资源不存在，429 是源站限流；继续请求只会放大负载并拖慢整轮刷新。
+        if (status === 404 || status === 410 || status === 429) {
+            this._fail(errMessage);
+            return;
+        }
+        // 网络错误、超时及网关错误（如 520/522）仍允许 XHR/代理回退。
         console.warn(`Direct fetch failed for ${url}: ${errMessage}; retrying with XHR`);
         this._runXhr();
     };
@@ -283,6 +294,20 @@ XMLHttpRequestor.prototype.handleFailure = function(errorMessage) {
 XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     if (this.failed) return;
     const { url, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
+
+    // 404/410：订阅地址失效，禁止代理重试。
+    // 429：源站限流，禁止通过代理重复请求；交由 Feed 级退避策略安排下一轮。
+    const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
+    if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410 ||
+        (lastAttempt.status === 429 && !String(lastAttempt.endpoint).includes('proxy') &&
+         lastAttempt.endpoint !== 'allorigins.win'))) {
+        this._fail(errorMessage);
+        return;
+    }
+    if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410 || lastAttempt.status === 429)) {
+        this._fail(errorMessage);
+        return;
+    }
 
     // 代理优先的源：代理失败且本轮还没试过直连时，补一次直连再判定失败。
     // 公共代理（allorigins）经常返回 522，而用户切换代理节点后直连往往已经
