@@ -7,6 +7,8 @@ on:
       - "rust/**"
       - ".github/workflows/rust-core.yml"
       - "feedWorker.js"
+      - "feed.js"
+      - "bookmarks.js"
       - "rust-loader.js"
       - "background.html"
       - "manifest.json"
@@ -67,6 +69,7 @@ jobs:
           node --input-type=module --check < wasm/rssll_wasm.js
           node --check feedWorker.js
           node --check feed.js
+          node --check bookmarks.js
           node --check rust-loader.js
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
