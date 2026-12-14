@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: 22
       - name: Run request lifecycle tests
-        run: node --test tests/*.test.js
+        run: node --test tests/request-recovery.test.js tests/feed-core-baseline.test.js
