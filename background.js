@@ -1351,6 +1351,24 @@ function getConfigJSON() {
 }
 
 function replaceConfig(configJSON) {
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.replace_config_plan_json) {
+        var replacementPlan = JSON.parse(rust.replace_config_plan_json(configJSON));
+        saveOptions();
+        seenStates = replacementPlan.seenStates;
+        if (replacementPlan.hasSeenStates) {
+            saveSeenStates();
+        } else {
+            seenStates = {};
+            try {
+                delete localStorage["seenStates"];
+            } catch (error) {
+                console.error("Local storage seenState deletion failed: " + error);
+            }
+        }
+        updateOptions(replacementPlan.options);
+        return;
+    }
 	var myOptions = {};
 	myOptions.subscriptions = [];
 	myOptions.groups = {};
