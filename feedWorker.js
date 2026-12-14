@@ -29,6 +29,7 @@ function localRunRequest(request, data, feed) {
 // ===================================================================
 
 function runUpdate(id, data) {
+	if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.beginRequest(data.url);
 	// 自愈：管理器未初始化时按需创建（初始化失败或切换策略期间兜底）
 	if (!xmlHttpRequestManager) {
 		xmlHttpRequestManager = new XMLHttpRequestManager();
@@ -54,6 +55,9 @@ function runUpdate(id, data) {
 };
 
 function endUpdate (data, changed) {
+	if (typeof window !== 'undefined' && window.RSSLLBench) {
+		window.RSSLLBench.finishRequest(data.url, {changed: changed, error: data.response && data.response.error});
+	}
 	var response = data.response;
 	response.changed = changed;
 	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
@@ -71,6 +75,7 @@ function endUpdate (data, changed) {
 
 
 function handleResponse(data, doc, txt) {
+    if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.responseReceived(data.url);
     var ready = (typeof window !== 'undefined' && window.RSSLLRustReady)
         ? window.RSSLLRustReady
         : Promise.resolve(null);
@@ -91,12 +96,14 @@ function handleResponseWithRust(data, txt, rust) {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
         var cleaned = (txt.charCodeAt(0) === 0xFEFF ? txt.substring(1) : txt).trim();
         var parsed;
+        var parseStarted = performance.now();
         try {
             parsed = JSON.parse(rust.parse_feed_json(
                 cleaned,
                 data.url,
                 (data.feed && data.feed.faviconURL) || null
             ));
+            if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - parseStarted);
         } catch (rustParseError) {
             // A valid feed that the Rust parser does not yet understand must
             // still be handled by the established browser DOMParser/JSON path.
@@ -124,7 +131,10 @@ function handleResponseWithRust(data, txt, rust) {
                 : (responseFeed.pubDate || new Date());
             return item;
         });
-        endUpdate(data, processItems(data, newItems));
+        var diffStarted = performance.now();
+        var changed = processItems(data, newItems);
+        if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
+        endUpdate(data, changed);
     } catch (error) {
         var stack = error.stack ? error.stack.split(String.fromCharCode(10)).slice(0, 5).join(String.fromCharCode(10)) : 'No stack trace';
         data.response.error = 'Feed processing error: ' + error.message + String.fromCharCode(10) + stack;
@@ -274,7 +284,13 @@ function populateFromXML (data, doc, txt, txtHash) {
 	responseFeed.ttl = parseInt(ttlContent, 10) || 0;
 	var items = doc.querySelectorAll('item, entry');
 	var newItems = Array.from(items).map(itemXML => getFeedItemFromXML(itemXML, data));
-	return processItems(data, newItems);
+	if (typeof window !== 'undefined' && window.RSSLLBench && data.__rssllParseStarted) {
+		window.RSSLLBench.recordPhase(data.url, 'parse_ms', performance.now() - data.__rssllParseStarted);
+	}
+	var diffStarted = performance.now();
+	var changed = processItems(data, newItems);
+	if (typeof window !== 'undefined' && window.RSSLLBench) window.RSSLLBench.recordPhase(data.url, 'diff_ms', performance.now() - diffStarted);
+	return changed;
 }
 
 function populateFromJSON(data, jsonData, txt, txtHash) {
