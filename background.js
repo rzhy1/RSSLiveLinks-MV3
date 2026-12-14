@@ -1730,6 +1730,7 @@ function feedUpdateCallback(feed, isUpdated) {
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: !!isUpdated}), isUpdated: !!isUpdated});
 	// 图标缺失时异步识别（订阅自带 -> 主页 HTML -> Manifest -> /favicon.ico）
 	ensureFeedIcon(feed);
+	if (window.RSSLLBench) window.RSSLLBench.completeFeed(feed.url);
 }
 
 function feedUnseenStateCallback(feed) {
@@ -1876,12 +1877,18 @@ function autoUpdateFeeds() {
 function updateFeeds() {
 	var feeds = feedInfo.feeds;
 	var now = new Date();
-	for (var i = 0; i < feeds.length; ++i) {
-		var feed = feeds[i];
-		if (!feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime())) {
-			console.warn("Fetching feed \"" + feed.name + "\"");
-			feed.loadFeed(options.defaultTimeout);
-		}
+	var dueFeeds = feeds.filter(function(feed) {
+		return !feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime());
+	});
+	if (window.RSSLLBench) {
+		window.RSSLLBench.beginCycle(dueFeeds.map(function(feed) {
+			return {url: feed.url, name: feed.name};
+		}));
+	}
+	for (var i = 0; i < dueFeeds.length; ++i) {
+		var feed = dueFeeds[i];
+		console.warn("Fetching feed \"" + feed.name + "\"");
+		feed.loadFeed(options.defaultTimeout);
 	}
 }
 
