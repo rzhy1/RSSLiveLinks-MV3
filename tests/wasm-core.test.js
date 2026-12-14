@@ -35,6 +35,14 @@ test('WASM parser handles RSS 2.0, Atom 1.0 and JSON Feed fixtures', () => {
   assert.equal(json.metadata.feedTitle, 'JSON Feed fixture');
   assert.equal(json.items[0].guid, 'json-item-1');
   assert.equal(json.items[0].description, 'JSON Feed body');
+
+  const titleFallback = JSON.parse(wasm.parse_feed_json(
+    '<rss><channel><title></title><item><guid>empty</guid><title></title></item></channel></rss>',
+    'https://example.com/feed.xml',
+    null
+  ));
+  assert.equal(titleFallback.metadata.feedTitle, 'Unknown Feed');
+  assert.equal(titleFallback.items[0].title, 'Unknown title');
 });
 
 test('WASM item diff preserves stable keys and update statistics', () => {
