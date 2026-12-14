@@ -40,8 +40,8 @@ pub fn parse_feed(
 fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParseError> {
     let root: Value = serde_json::from_str(source)
         .map_err(|error| FeedParseError(format!("JSON Parsing Error: {error}")))?;
-    let title = json_string(root.get("title")).unwrap_or_else(|| "Unknown Feed".into());
-    let home = json_string(root.get("home_page_url"))
+    let title = json_string(root.get("title")).filter(|value| !value.is_empty()).unwrap_or_else(|| "Unknown Feed".into());
+    let home = json_string(root.get("home_page_url")).filter(|value| !value.is_empty())
         .unwrap_or_else(|| root_url_legacy(feed_url));
     let icon = json_string(root.get("icon"))
         .or_else(|| json_string(root.get("favicon")))
