@@ -16,7 +16,7 @@ pub use discovery::{detect_content_format, is_likely_feed_content, normalize_url
 pub use model::{FeedItem, FeedMetadata, ItemDiff, ItemDiffStats, ParsedFeed};
 pub use parser::{parse_feed, FeedParseError};
 pub use state::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms, ProxyDecision, SeenCounts, SeenTransition};
-pub use retention::{trim_deleted_states, trim_feed_items, TrimmedDeletedStates, TrimmedFeedItems};
+pub use retention::{add_deleted_state, merge_seen_states, trim_deleted_states, trim_feed_items, TrimmedDeletedStates, TrimmedFeedItems};
 
 /// Reproduces the existing JavaScript sha256Sync compatibility hash.
 ///
