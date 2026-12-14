@@ -64,7 +64,7 @@ pub fn is_likely_feed_content(content: &str) -> bool {
     if normalized.starts_with("<!doctype html") || normalized.starts_with("<html") {
         return false;
     }
-    const TOKENS: [&str; 16] = [
+    const TOKENS: [&str; 17] = [
         "<rss", "<channel", "<item", "<feed", "<entry", "<pubdate", "<updated",
         "<published", "<summary", "<guid", "<id>", "<lastbuilddate", "<generator",
         "<language", "<category", "<enclosure", 
