@@ -134,6 +134,6 @@ test('Rust parser rejection falls back to the legacy browser parser without chan
   assert.equal(calls[0].data, data);
   assert.equal(calls[0].doc, null);
   assert.equal(calls[0].txt, '<rss><channel/></rss>');
-  assert.equal(data.response.feed.txtHash, undefined);
+  assert.equal(data.response.feed.txtHash, 'old-hash');
   assert.equal(data.response.error, undefined);
 });
