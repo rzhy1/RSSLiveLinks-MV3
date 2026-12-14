@@ -40,6 +40,7 @@ pub fn trim_feed_items(
             item_guids: item_guids.to_vec(),
             items_by_guid: Value::Object(original_map),
             items_size: item_guids.len(),
+            trimmed: false,
         };
     }
     let kept_guids: Vec<String> = item_guids.iter().take(limit).cloned().collect();
@@ -56,6 +57,7 @@ pub fn trim_feed_items(
         item_guids: kept_guids,
         items_by_guid: Value::Object(kept_items),
         items_size,
+        trimmed: true,
     }
 }
 
