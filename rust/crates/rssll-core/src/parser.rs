@@ -43,8 +43,8 @@ fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParse
     let title = json_string(root.get("title")).filter(|value| !value.is_empty()).unwrap_or_else(|| "Unknown Feed".into());
     let home = json_string(root.get("home_page_url")).filter(|value| !value.is_empty())
         .unwrap_or_else(|| root_url_legacy(feed_url));
-    let icon = json_string(root.get("icon"))
-        .or_else(|| json_string(root.get("favicon")))
+    let icon = json_string(root.get("icon")).filter(|value| !value.is_empty())
+        .or_else(|| json_string(root.get("favicon")).filter(|value| !value.is_empty()))
         .map(|value| resolve_url(&value, feed_url))
         .filter(|value| !value.is_empty())
         .or_else(|| Some(format!("{}/favicon.ico", root_url_legacy(&home))));
@@ -52,12 +52,12 @@ fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParse
     let mut items = Vec::new();
     if let Some(values) = items_value {
         for value in values {
-            let title = json_string(value.get("title")).unwrap_or_else(|| "Untitled".into());
-            let url = json_string(value.get("url"))
-                .or_else(|| json_string(value.get("external_url")));
-            let description = json_string(value.get("content_html"))
-                .or_else(|| json_string(value.get("content_text")))
-                .or_else(|| json_string(value.get("summary")))
+            let title = json_string(value.get("title")).filter(|value| !value.is_empty()).unwrap_or_else(|| "Untitled".into());
+            let url = json_string(value.get("url")).filter(|value| !value.is_empty())
+                .or_else(|| json_string(value.get("external_url")).filter(|value| !value.is_empty()));
+            let description = json_string(value.get("content_html")).filter(|value| !value.is_empty())
+                .or_else(|| json_string(value.get("content_text")).filter(|value| !value.is_empty()))
+                .or_else(|| json_string(value.get("summary")).filter(|value| !value.is_empty()))
                 .unwrap_or_default();
             let guid = json_string(value.get("id"))
                 .filter(|value| !value.is_empty())
