@@ -149,8 +149,7 @@ function findDirectChildByLocalName(parent, localNames) {
 }
 
 // 按优先级选取最佳 <link> 元素（优先 alternate + text/html，其次 alternate，其次无 rel 属性，最后兜底任意 link）
-function findBestLinkNode(parent) {
-	if (!parent || !parent.children) return null;
+function findBestLinkNode(parent) {	if (!parent || !parent.children) return null;
 	const links = [];
 	const children = parent.children;
 	for (let i = 0; i < children.length; i++) {
@@ -164,6 +163,29 @@ function findBestLinkNode(parent) {
 		|| links[0];
 }
 
+// 从订阅 XML 中提取站点图标：RSS 2.0 <image><url>、RSS 1.0 <image rdf:resource>、
+// Atom <logo>/<icon>。相对地址按订阅地址解析。
+function getFeedIconURL(feedRoot, feedUrl) {
+	var imageNode = findDirectChildByLocalName(feedRoot, ['image']);
+	if (imageNode) {
+		var urlNode = findDirectChildByLocalName(imageNode, ['url']);
+		var iconUrl = urlNode ? (urlNode.textContent || '').trim() : '';
+		if (!iconUrl) iconUrl = imageNode.getAttribute('rdf:resource') || imageNode.getAttribute('href') || '';
+		if (iconUrl) return resolveFeedUrl(iconUrl.trim(), feedUrl);
+	}
+	var logoNode = findDirectChildByLocalName(feedRoot, ['logo', 'icon']);
+	if (logoNode) {
+		var v = (logoNode.textContent || '').trim() || logoNode.getAttribute('href') || '';
+		if (v) return resolveFeedUrl(v, feedUrl);
+	}
+	return '';
+}
+
+function resolveFeedUrl(u, base) {
+	if (!u) return '';
+	try { return new URL(u, base).href; } catch (e) { return u; }
+}
+
 function populateFromXML (data, doc, txt, txtHash) {
 	if (!hasContentChanged(data, txt, txtHash)) return false;
 	var responseFeed = data.response.feed;
@@ -175,7 +197,11 @@ function populateFromXML (data, doc, txt, txtHash) {
 	responseFeed.moreStories = (linkNode ? (linkNode.getAttribute('href') || getInner(linkNode, null)) : null) || getRootURL(data.url);
 	var titleNode = findDirectChildByLocalName(feedRoot, ['title']);
 	if (titleNode) responseFeed.feedTitle = trim11(getInner(titleNode, "Unknown Feed"));
-	var myFavIconURL = data.feed.faviconURL;
+	// 图标优先级：订阅自带图标 -> 已有的图标 -> 站点根目录 favicon.ico（后续会由后台从 HTML/Manifest 校正）
+	// RSS 1.0 的 <image> 与 <channel> 同级，需要在文档根节点再找一次
+	var myFavIconURL = getFeedIconURL(feedRoot, data.url) ||
+		getFeedIconURL(doc.documentElement, data.url) ||
+		data.feed.faviconURL;
 	if (!myFavIconURL && responseFeed.moreStories) myFavIconURL = getRootURL(responseFeed.moreStories) + "/favicon.ico";
 	if (myFavIconURL) responseFeed.faviconURL = myFavIconURL;
 	var ttlNode = findDirectChildByLocalName(feedRoot, ['ttl']);
@@ -191,7 +217,11 @@ function populateFromJSON(data, jsonData, txt, txtHash) {
     var responseFeed = data.response.feed;
     responseFeed.feedTitle = jsonData.title || "Unknown Feed";
     responseFeed.moreStories = jsonData.home_page_url || getRootURL(data.url);
-    responseFeed.faviconURL = jsonData.icon || jsonData.favicon;
+    var jsonIcon = jsonData.icon || jsonData.favicon || '';
+    responseFeed.faviconURL = jsonIcon ? resolveFeedUrl(jsonIcon, data.url) : '';
+    if (!responseFeed.faviconURL && responseFeed.moreStories) {
+        responseFeed.faviconURL = getRootURL(responseFeed.moreStories) + "/favicon.ico";
+    }
     responseFeed.ttl = 0;
     if (jsonData.items && jsonData.items.length > 0 && jsonData.items[0].date_published) {
         responseFeed.pubDate = createDate(jsonData.items[0].date_published);

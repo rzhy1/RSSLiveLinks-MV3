@@ -99,8 +99,10 @@ function onFeedSync(msg) {
 	if (!replica) {
 		return;
 	}
+	var prevImageSrc = replica.imageSrc;
 	applyFeedSnapshot(replica, msg.feed);
-	feedUpdated(replica, msg.isUpdated);
+	// 图标地址变化时也要重绘，否则后台修正后的站点图标不会显示
+	feedUpdated(replica, msg.isUpdated || (prevImageSrc !== replica.imageSrc));
 }
 
 function onTabFeedsSync(msg) {
@@ -410,6 +412,11 @@ function createFeedDiv(feed, pos, aboveDiv, container) {
 	box.className = "feedIconBox";
 	var	image = document.createElement("img");
 	image.className = "feedImage";
+	// 任何图标地址加载失败都退回默认图标，避免显示破图
+	image.onerror = function() {
+		this.onerror = null;
+		this.src = "img/rssll_16x16.png";
+	};
 	if (feed.imageSrc) {
 		image.src = feed.imageSrc;
 	} else {
@@ -468,6 +475,15 @@ function setFeedTitleClass(feedLink, feed, setGroupTitle) {
 		if (feedLink.className != feedTitleClass)
 			feedLink.className = feedTitleClass;
 		feedLink.iconBox.title = getFeedToolTip(feed);
+		// 后台异步识别到图标后要就地替换，否则已创建的订阅行会一直显示默认图标
+		var iconImg = feedLink.iconBox.firstChild;
+		if (iconImg && iconImg.tagName === "IMG" && feed.imageSrc && iconImg.getAttribute("src") !== feed.imageSrc) {
+			iconImg.onerror = function() {
+				this.onerror = null;
+				this.src = "img/rssll_16x16.png";
+			};
+			iconImg.src = feed.imageSrc;
+		}
 	}
 	if (setGroupTitle && useGroups && feed.group != undefined && groups[feed.group] != undefined) {
 		var group = dummyFeeds[groups[feed.group]+1];

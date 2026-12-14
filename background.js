@@ -1522,6 +1522,187 @@ function addSubscriptionFromPopup(subscriptionData, doLoad) {
 	return newFeed;
 }
 
+/*
+ * 站点图标识别（仅在没有可用图标时触发，失败不影响订阅刷新）：
+ *   1. 订阅 XML/JSON 自带图标（由 feedWorker 提取）
+ *   2. 频道主页 HTML 的 rel="icon" / shortcut icon / apple-touch-icon
+ *   3. Web App Manifest 中的 icons
+ *   4. 根目录 /favicon.ico
+ * 相对地址按最终响应 URL 解析；所有候选都要真实可加载才会采用。
+ */
+var feedIconCache = {};
+var feedIconPending = {};
+
+function resolveFeedIconUrl(u, base) {
+	try { return new URL(u, base).href; } catch (e) { return u; }
+}
+
+function validateFeedIcon(url, cb) {
+	if (!url) { cb(false); return; }
+	var done = false;
+	var timer = null;
+	var settle = function(ok) {
+		if (done) return;
+		done = true;
+		if (timer) clearTimeout(timer);
+		cb(ok);
+	};
+	timer = setTimeout(function() { settle(false); }, 6000);
+	var img = new Image();
+	img.onload = function() { settle(true); };
+	img.onerror = function() { settle(false); };
+	img.src = url;
+}
+
+function requestText(url, onOk, onFail) {
+	var controller = new AbortController();
+	var timer = setTimeout(function() { try { controller.abort(); } catch (e) {} }, 15000);
+	fetch(url, {credentials: 'omit', cache: 'no-store', signal: controller.signal})
+		.then(function(resp) {
+			if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
+			var finalUrl = resp.url || url;
+			return resp.text().then(function(text) { return {finalUrl: finalUrl, text: text}; });
+		})
+		.then(function(r) {
+			clearTimeout(timer);
+			onOk(r.finalUrl, r.text);
+		})
+		.catch(function() {
+			clearTimeout(timer);
+			if (onFail) onFail();
+		});
+}
+
+function discoverIconFromSite(siteUrl, cb) {
+	var origin;
+	try { origin = new URL(siteUrl).origin; } catch (e) { cb(null); return; }
+	var rootIcon = origin + '/favicon.ico';
+
+	function tryCandidates(list) {
+		var seen = {};
+		list = list.filter(function(u) {
+			if (!u || seen[u]) return false;
+			seen[u] = true;
+			return true;
+		});
+		var idx = 0;
+		(function next() {
+			if (idx >= list.length) { cb(null); return; }
+			var candidate = list[idx++];
+			validateFeedIcon(candidate, function(ok) {
+				if (ok) cb(candidate); else next();
+			});
+		})();
+	}
+
+	function collectFromManifest(manifestUrl, baseCandidates) {
+		requestText(manifestUrl, function(mFinalUrl, mTxt) {
+			var extra = [];
+			try {
+				var manifest = JSON.parse(mTxt);
+				var icons = (manifest && manifest.icons) || [];
+				icons.slice().sort(function(a, b) {
+					return (parseInt(b && b.sizes, 10) || 0) - (parseInt(a && a.sizes, 10) || 0);
+				}).forEach(function(ic) {
+					if (ic && ic.src) extra.push(resolveFeedIconUrl(ic.src, mFinalUrl || manifestUrl));
+				});
+			} catch (e) { /* manifest 不是合法 JSON 时忽略 */ }
+			tryCandidates(baseCandidates.concat(extra, [rootIcon]));
+		}, function() {
+			tryCandidates(baseCandidates.concat([rootIcon]));
+		});
+	}
+
+	requestText(siteUrl, function(finalUrl, html) {
+		var candidates = [];
+		var manifestUrl = '';
+		try {
+			var doc = new DOMParser().parseFromString(html, 'text/html');
+			var selectors = [
+				'link[rel~="icon"]',
+				'link[rel="shortcut icon"]',
+				'link[rel="apple-touch-icon"]',
+				'link[rel="apple-touch-icon-precomposed"]'
+			];
+			selectors.forEach(function(sel) {
+				var nodes = doc.querySelectorAll(sel);
+				for (var i = 0; i < nodes.length; i++) {
+					var href = nodes[i].getAttribute('href');
+					if (href) candidates.push(resolveFeedIconUrl(href, finalUrl || siteUrl));
+				}
+			});
+			var manifestNode = doc.querySelector('link[rel="manifest"]');
+			if (manifestNode && manifestNode.getAttribute('href')) {
+				manifestUrl = resolveFeedIconUrl(manifestNode.getAttribute('href'), finalUrl || siteUrl);
+			}
+		} catch (e) { /* HTML 解析失败时只尝试根目录图标 */ }
+		if (manifestUrl) {
+			collectFromManifest(manifestUrl, candidates);
+		} else {
+			tryCandidates(candidates.concat([rootIcon]));
+		}
+	}, function() {
+		tryCandidates([rootIcon]);
+	});
+}
+
+function applyFeedIcon(feed, url) {
+	if (!feed || !url || !feed.data) return;
+	if (feed.imageSrc === url && feed.data.faviconURL === url) return;
+	console.info('Feed icon resolved: ' + feed.name + ' -> ' + url);
+	feed.data.faviconURL = url;
+	feed.imageSrc = url;
+	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
+}
+
+function ensureFeedIcon(feed) {
+	if (!feed || !feed.data || feed.imageSrc) return;
+	var now = Date.now();
+	if (feed._iconLastTry && now - feed._iconLastTry < 30 * 60 * 1000) return;
+	feed._iconLastTry = now;
+
+	var siteUrl = feed.data.moreStories || feed.url;
+	if (!siteUrl) return;
+	var origin;
+	try { origin = new URL(siteUrl).origin; } catch (e) { return; }
+
+	if (feedIconPending[origin]) {
+		feedIconPending[origin].push(feed);
+		return;
+	}
+	feedIconPending[origin] = [feed];
+
+	var cached = feedIconCache[origin];
+	if (cached && now - cached.at < 24 * 3600 * 1000) {
+		var waiters = feedIconPending[origin];
+		delete feedIconPending[origin];
+		waiters.forEach(function(f) { applyFeedIcon(f, cached.url); });
+		return;
+	}
+
+	function finish(url) {
+		if (url) feedIconCache[origin] = {url: url, at: Date.now()};
+		var pending = feedIconPending[origin] || [];
+		delete feedIconPending[origin];
+		if (url) {
+			pending.forEach(function(f) { applyFeedIcon(f, url); });
+		} else {
+			console.info('No usable feed icon for ' + origin);
+		}
+	}
+
+	validateFeedIcon(feed.data.faviconURL, function(ok) {
+		if (ok) {
+			finish(feed.data.faviconURL);
+			return;
+		}
+		discoverIconFromSite(siteUrl, function(iconUrl) {
+			// 全部候选都不可加载时保持默认图标，不用坏地址覆盖
+			finish(iconUrl);
+		});
+	});
+}
+
 function feedUpdateCallback(feed, isUpdated) {
 	if (feed.autoopenNew && feed.hasUnseen()) {
 		console.log("Auto opening " + feed.name);
@@ -1547,6 +1728,8 @@ function feedUpdateCallback(feed, isUpdated) {
 	}
 	// MV3: notify an open popup so it can refresh this feed's display
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: !!isUpdated}), isUpdated: !!isUpdated});
+	// 图标缺失时异步识别（订阅自带 -> 主页 HTML -> Manifest -> /favicon.ico）
+	ensureFeedIcon(feed);
 }
 
 function feedUnseenStateCallback(feed) {

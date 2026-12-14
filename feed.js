@@ -393,6 +393,13 @@ Feed.prototype.populate = function(data) {
 	if (newData.feedTitle && newData.feedTitle != this.feedTitle) {
 		this.feedTitle = newData.feedTitle;
 	}
+	// 订阅名称为空或仍是 URL 时用订阅标题补上（用户自定义过名称则不覆盖）
+	if (newData.feedTitle && (!this.name || this.name === this.url)) {
+		this.name = newData.feedTitle;
+		if (typeof saveOptions === 'function') {
+			try { saveOptions(); } catch (e) { /* 保存失败不影响刷新 */ }
+		}
+	}
 	var deletedItems = newData.deletedItems;
 
 	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
@@ -445,8 +452,11 @@ Feed.prototype.applyMetadata = function(data) {
 	if (newData.feedTitle && newData.feedTitle != this.feedTitle) {
 		this.feedTitle = newData.feedTitle;
 	}
+	// 注意：这里不能直接把 faviconURL 写进 imageSrc。
+	// faviconURL 可能只是按站点根目录猜测的 /favicon.ico（例如站点返回 404），
+	// 直接采用会让界面显示“破图”。交给后台 ensureFeedIcon 校验后再写入。
 	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
-		this.imageSrc = newData.faviconURL;
+		this.data.faviconURL = newData.faviconURL;
 	}
 	if (newData.moreStories) {
 		this.data.moreStories = newData.moreStories;
