@@ -367,6 +367,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_rss10_rdf_items_and_root_level_image() {
+        let source = include_str!("../../../../tests/fixtures/rss10.rdf");
+        let parsed = parse_feed(source, "https://example.com/rss10.rdf", None).unwrap();
+        assert_eq!(parsed.metadata.feed_title.as_deref(), Some("RSS 1.0 fixture"));
+        assert_eq!(parsed.metadata.favicon_url.as_deref(), Some("https://example.com/icon.png"));
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].guid, "https://example.com/posts/rdf");
+        assert_eq!(parsed.items[0].title.as_deref(), Some("RDF item"));
+    }
+
+    #[test]
     fn parses_atom10_namespaces_and_alternate_links() {
         let source = include_str!("../../../../tests/fixtures/atom10.xml");
         let parsed = parse_feed(source, "https://example.com/atom.xml", None).unwrap();
