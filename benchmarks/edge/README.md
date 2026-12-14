@@ -67,3 +67,6 @@
 - 解析基准对每个完全相同的 XML 字符串先预热 20 次，再分别采样 30 次，报告 P50/P90/P95/平均值。JS 与 Rust/WASM 两侧使用同一个 source 字符串。
 
 注意：429 后续重试仍由 Feed 现有失败退避调度控制；本轮不会用公共代理重复打源站。520/522 仍允许回退，不能简单当作订阅永久失效。完整刷新耗时仍需 Edge 实机验证，CI parser benchmark 不代表完整刷新。
+
+
+Validation note: benchmark and retry-path regression tests are part of this candidate's CI checks.
