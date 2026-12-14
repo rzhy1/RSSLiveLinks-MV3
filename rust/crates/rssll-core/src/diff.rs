@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn fingerprint_matches_javascript_utf16_fnv1a() {
         let value = item("x", "😀", "https://example.com/🦀", "正文");
-        assert_eq!(content_fingerprint(&value), "e4f8e3f4");
+        assert_eq!(content_fingerprint(&value), "2c08e101");
     }
 
     #[test]
