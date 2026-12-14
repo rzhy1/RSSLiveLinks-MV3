@@ -373,6 +373,11 @@ function processItems(data, newItems) {
         responseFeed.stats = rustDiff.stats;
         if (rustDiff.changed) {
             responseFeed.itemsByGuid = rustDiff.itemsByGuid;
+            // Preserve the in-memory Date contract expected by sortFeedItems and UI code.
+            Object.keys(responseFeed.itemsByGuid).forEach(function (guid) {
+                var item = responseFeed.itemsByGuid[guid];
+                if (item && item.pubDate) item.pubDate = createDate(item.pubDate);
+            });
             responseFeed.itemGuids = rustDiff.itemGuids;
             responseFeed.deletedItems = rustDiff.deletedItems;
         } else {
