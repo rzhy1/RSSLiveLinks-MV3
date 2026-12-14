@@ -1021,6 +1021,9 @@ function handleBridgeCall(request, sendResponse) {
 				feed._loadStartedAt = 0;
 			});
 			return false;
+		case 'beginBenchCycle':
+			if (window.RSSLLBench) window.RSSLLBench.beginCycle(args[0] || []);
+			return false;
 		case 'restartFeed':
 			withFeed(args[0], function(feed) {
 				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
