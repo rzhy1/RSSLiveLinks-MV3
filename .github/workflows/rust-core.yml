@@ -16,6 +16,11 @@ on:
     paths:
       - "rust/**"
       - ".github/workflows/rust-core.yml"
+      - "feedWorker.js"
+      - "rust-loader.js"
+      - "background.html"
+      - "manifest.json"
+      - "build-rust-wasm.cmd"
 
 permissions:
   contents: read
@@ -49,8 +54,11 @@ jobs:
             --out-dir ../wasm \
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
-      - name: Validate generated JavaScript
-        run: node --input-type=module --check < wasm/rssll_wasm.js
+      - name: Validate generated and extension JavaScript
+        run: |
+          node --input-type=module --check < wasm/rssll_wasm.js
+          node --check feedWorker.js
+          node --check rust-loader.js
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
         with:
