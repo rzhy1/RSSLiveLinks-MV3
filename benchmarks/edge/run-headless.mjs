@@ -20,7 +20,7 @@ try {
   await page.waitForFunction(() => {
     const value = document.querySelector("#status")?.textContent || "";
     return value.includes('"benchmark"') || value.includes("基准失败");
-  }, { timeout: 120000 });
+  }, null, { timeout: 120000 });
   const raw = await page.locator("#status").innerText();
   if (raw.includes("基准失败")) throw new Error(raw);
   if (errors.length) throw new Error("Browser errors: " + errors.join("; "));
