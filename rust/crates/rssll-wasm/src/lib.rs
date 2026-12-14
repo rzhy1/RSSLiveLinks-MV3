@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
+use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, replace_config_plan, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
@@ -58,6 +58,16 @@ pub fn normalize_url_wasm(value: &str) -> String {
     normalize_url(value)
 }
 
+
+
+/// Normalizes replacement settings and seen-state data; JS retains persistence and callbacks.
+#[wasm_bindgen]
+pub fn replace_config_plan_json(incoming_config_json: &str) -> Result<String, JsValue> {
+    let incoming: serde_json::Value = serde_json::from_str(incoming_config_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let plan = replace_config_plan(&incoming).map_err(|error| JsValue::from_str(&error))?;
+    serde_json::to_string(&plan).map_err(|error| JsValue::from_str(&error.to_string()))
+}
 
 /// Computes the existing mergeConfig result without writing browser localStorage.
 #[wasm_bindgen]
@@ -172,6 +182,16 @@ mod tests {
 
 
 
+
+
+    #[test]
+    fn replacement_config_normalizer_is_available_to_javascript() {
+        let plan = super::replace_config_plan_json(
+            r#"{"id":"RSS Live Links","options":{"maxItems":20}}"#
+        ).unwrap();
+        assert!(plan.contains("\"maxItems\":20"));
+        assert!(plan.contains("\"hasSeenStates\":false"));
+    }
 
     #[test]
     fn config_merge_plan_is_exposed_to_javascript() {
