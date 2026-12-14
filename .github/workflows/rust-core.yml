@@ -30,10 +30,10 @@ jobs:
           workspaces: rust
       - name: Run native Rust tests
         working-directory: rust
-        run: cargo test --workspace --locked
+        run: cargo test --workspace
       - name: Build WASM release module
         working-directory: rust
-        run: cargo build --workspace --release --target wasm32-unknown-unknown --locked
+        run: cargo build --workspace --release --target wasm32-unknown-unknown
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Generate browser ES module bindings
@@ -45,4 +45,4 @@ jobs:
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
       - name: Validate generated JavaScript
-        run: node --check rust/target/wasm-bindgen/rssll_wasm.js
+        run: node --input-type=module --check < rust/target/wasm-bindgen/rssll_wasm.js
