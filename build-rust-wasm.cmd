@@ -8,6 +8,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
+where rustup >nul 2>nul
+if not errorlevel 1 (
+  rustup target add wasm32-unknown-unknown
+  if errorlevel 1 exit /b 1
+)
+
 where wasm-bindgen >nul 2>nul
 if errorlevel 1 (
   echo [INFO] Installing wasm-bindgen-cli 0.2.129...
