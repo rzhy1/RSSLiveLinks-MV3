@@ -389,9 +389,11 @@ function processItems(data, newItems) {
 	newItems.forEach(newItem => {
 		if (!newItem.guid) return;
 		if (newItemsByGuid[newItem.guid]) {
-			// 同一批次内 guid 冲突：缺失 guid/link 的条目会共用兜底 key（如 gen:title|Unknown title）。
-			// 用内容指纹区分后保留该条目，避免整条被静默丢弃；指纹稳定，后续刷新不会重复新增。
-			var discriminatedGuid = newItem.guid + '#' + contentFingerprint(newItem);
+			// 第一条保留原始 GUID；后续同 GUID 条目按内容指纹区分。
+			// 先与原始 GUID 对应的首条内容比较，避免首条内容再次出现时被重复插入。
+			var fingerprint = contentFingerprint(newItem);
+			if (contentFingerprint(newItemsByGuid[newItem.guid]) === fingerprint) return;
+			var discriminatedGuid = newItem.guid + '#' + fingerprint;
 			if (newItemsByGuid[discriminatedGuid]) return;
 			newItem.guid = discriminatedGuid;
 		}
