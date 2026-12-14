@@ -171,6 +171,63 @@ test('WASM retention keeps newest Feed items and unique deleted seen states', ()
   assert.deepEqual(merged, { gone: 2, same: 2, live: 1 });
 });
 
+
+test('Feed JavaScript adapter uses real WASM for retention and seen-state transitions', () => {
+  const vm = require('node:vm');
+  const utilities = fs.readFileSync(path.join(__dirname, '..', 'utilities.js'), 'utf8');
+  const feedSource = fs.readFileSync(path.join(__dirname, '..', 'feed.js'), 'utf8');
+  const context = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    parseInt,
+    isNaN,
+    setTimeout,
+    clearTimeout,
+    window: { RSSLLRust: wasm }
+  };
+  vm.createContext(context);
+  vm.runInContext(utilities, context);
+  vm.runInContext(feedSource, context);
+
+  const feed = new context.Feed('Test', 'https://example.com/feed', 2, 60, 5, null);
+  feed.data.itemGuids = ['a', 'b', 'c', 'd', 'e'];
+  feed.data.itemsByGuid = Object.fromEntries(
+    feed.data.itemGuids.map(guid => [guid, { guid, title: guid }])
+  );
+  feed.itemsSize = 5;
+  feed._trimStoredItems();
+  assert.deepEqual(JSON.parse(JSON.stringify(feed.data.itemGuids)), ['a', 'b', 'c', 'd']);
+  assert.equal(feed.itemsSize, 4);
+
+  feed._seenStates = { a: 0, b: 1, c: 2 };
+  feed.data.itemGuids = ['a', 'b', 'c', 'd'];
+  feed._setState();
+  assert.equal(feed._unseenCount, 2);
+  assert.equal(feed._unreadCount, 3);
+
+  feed.setSeen('a');
+  assert.equal(feed._seenStates.a, 1);
+  assert.equal(feed._unseenCount, 1);
+  feed.setRead('b');
+  assert.equal(feed._seenStates.b, 2);
+  assert.equal(feed._unreadCount, 2);
+  feed.unsetRead('b');
+  assert.equal(feed._seenStates.b, 1);
+  assert.equal(feed._unreadCount, 3);
+
+  feed.deletedSeenStates.addDeletedState('gone', 2);
+  const merged = feed.getSeenStates();
+  assert.equal(merged.gone, 2);
+  assert.equal(merged.a, 1);
+});
+
 test('WASM Feed state helpers preserve seen/read counters and retry decisions', () => {
   const counts = JSON.parse(wasm.count_seen_states_json(
     JSON.stringify(['new', 'seen', 'read']),
