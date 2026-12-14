@@ -94,6 +94,44 @@ test('item diff assigns deterministic fingerprint suffixes to duplicate GUID ent
   assert.deepEqual(Array.from(result.deletedItems), ['old']);
 });
 
+
+test('Rust item diff restores Date objects expected by the existing Feed UI', () => {
+  const core = loadCore();
+  core.window = {
+    RSSLLRust: {
+      diff_items_json: () => JSON.stringify({
+        changed: true,
+        metadataChanged: false,
+        updateCycleId: 8,
+        itemGuids: ['rust-item'],
+        itemsByGuid: {
+          'rust-item': {
+            guid: 'rust-item',
+            title: 'Rust item',
+            description: '',
+            pubDate: '2025-12-01T10:00:00.000Z'
+          }
+        },
+        deletedItems: [],
+        stats: { additions: 1, deletions: 0, moves: 0, mods: 0 }
+      })
+    }
+  };
+  const data = makeData();
+  const changed = core.processItems(data, [{
+    guid: 'rust-item',
+    title: 'Rust item',
+    description: '',
+    pubDate: new Date('2025-12-01T10:00:00.000Z')
+  }]);
+  assert.equal(changed, true);
+  assert.ok(data.response.feed.itemsByGuid['rust-item'].pubDate instanceof Date);
+  assert.equal(
+    data.response.feed.itemsByGuid['rust-item'].pubDate.toISOString(),
+    '2025-12-01T10:00:00.000Z'
+  );
+});
+
 test('unchanged items with a changed source hash are reported as metadata-only changes', () => {
   const core = loadCore();
   const existing = {
