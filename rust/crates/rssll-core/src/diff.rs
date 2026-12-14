@@ -32,7 +32,13 @@ pub fn diff_items(
         if item.guid.is_empty() {
             continue;
         }
-        if items_by_guid.contains_key(&item.guid) {
+        if let Some(existing) = items_by_guid.get(&item.guid) {
+            // The first occurrence keeps the original GUID. Compare against it
+            // before creating a fingerprint-suffixed key, otherwise a repeated
+            // copy of the first item is incorrectly inserted a second time.
+            if content_fingerprint(existing) == content_fingerprint(&item) {
+                continue;
+            }
             let key = format!("{}#{}", item.guid, content_fingerprint(&item));
             if items_by_guid.contains_key(&key) {
                 continue;
@@ -103,10 +109,15 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_guid_entries_keep_distinct_content_and_drop_repeated_collision() {
+    fn duplicate_guid_entries_keep_distinct_content_and_drop_all_exact_repeats() {
         let first = item("same", "A", "/a", "one");
         let second = item("same", "B", "/b", "two");
-        let result = diff_items(&[], &HashMap::new(), vec![first, second.clone(), second], 4);
+        let result = diff_items(
+            &[],
+            &HashMap::new(),
+            vec![first.clone(), second.clone(), first, second.clone(), second],
+            4,
+        );
         assert!(result.changed);
         assert_eq!(result.update_cycle_id, 5);
         assert_eq!(result.stats.additions, 2);
