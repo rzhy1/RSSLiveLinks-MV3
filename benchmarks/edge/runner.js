@@ -1,6 +1,9 @@
 import initRust from "../../wasm/rssll_wasm.js";
 const output=document.querySelector("#status"),button=document.querySelector("#run"),feedUrl="https://bench.example/feed.xml";
 let rust;
+// Isolate XML parsing from diffing so this benchmark measures only parser + adapter costs.
+window.processItems = (_data, items) => items;
+window.hasContentChanged = () => true;
 function percentile(values,p){const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.floor((sorted.length-1)*p))];}
 function memorySnapshot(){const m=performance.memory;if(!m)return null;return{used:+(m.usedJSHeapSize/1048576).toFixed(1),total:+(m.totalJSHeapSize/1048576).toFixed(1),limit:Math.round(m.jsHeapSizeLimit/1048576)};}
 function makeFeed(count,n){const d="x".repeat(n),items=Array.from({length:count},(_,i)=>"<item><guid>https://bench.example/item/"+i+"</guid><title>Benchmark item "+i+"</title><link>/item/"+i+"</link><pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate><description><![CDATA["+d+i+"]]></description></item>").join("");return '<?xml version="1.0"?><rss version="2.0"><channel><title>Edge benchmark</title><link>https://bench.example/</link><description>Generated fixture</description>'+items+"</channel></rss>";}
