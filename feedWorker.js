@@ -90,11 +90,21 @@ function handleResponseWithRust(data, txt, rust) {
     try {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
         var cleaned = (txt.charCodeAt(0) === 0xFEFF ? txt.substring(1) : txt).trim();
-        var parsed = JSON.parse(rust.parse_feed_json(
-            cleaned,
-            data.url,
-            (data.feed && data.feed.faviconURL) || null
-        ));
+        var parsed;
+        try {
+            parsed = JSON.parse(rust.parse_feed_json(
+                cleaned,
+                data.url,
+                (data.feed && data.feed.faviconURL) || null
+            ));
+        } catch (rustParseError) {
+            // A valid feed that the Rust parser does not yet understand must
+            // still be handled by the established browser DOMParser/JSON path.
+            // Keep the fallback before hasContentChanged mutates the response hash.
+            console.warn('[RSS Live Links] Rust parser rejected this response; retrying with the legacy parser.', rustParseError);
+            handleResponseLegacy(data, null, txt);
+            return;
+        }
         if (!hasContentChanged(data, cleaned, null)) {
             endUpdate(data, false);
             return;
