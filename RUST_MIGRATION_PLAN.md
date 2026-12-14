@@ -142,8 +142,8 @@ tests/
 - [x] 确认现有 CI 命令和最近一次基线结果。
 - [x] 确认 MV3 / Offscreen / 浏览器 API 的 JS 边界。
 - [x] 确认许可文件和 WASM/CSP 约束。
-- [ ] 补齐完整调用链与哈希实现核对。
-- [ ] 增加解析与状态回归 fixtures。
-- [ ] 完成 Cargo/WASM 最小构建与 Edge 加载验证。
+- [x] 补齐完整调用链与哈希实现核对（详见 `RUST_MIGRATION_BASELINE.md`）。
+- [x] 增加 RSS 2.0、Atom 1.0、JSON Feed、非法 XML fixtures，以及 Feed 差异/哈希行为基线测试。
+- [ ] 完成 Cargo/WASM 最小构建与 Edge 加载验证（属于第二阶段，不在第一阶段验收范围内）。
 
-**当前状态：第一阶段审查文档已建立；尚未开始将生产业务代码迁入 Rust。**
+**当前状态：第一阶段源码审查、调用链、哈希核查、迁移边界和 Node 行为基线已完成；尚未开始将生产业务代码迁入 Rust。Cargo/WASM 最小验证作为第二阶段首项工作。详细结果见 `RUST_MIGRATION_BASELINE.md`。**
