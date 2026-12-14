@@ -20,6 +20,42 @@ pub struct TrimmedDeletedStates {
     pub trimmed: bool,
 }
 
+
+pub fn add_deleted_state(
+    deleted_guids: &[String],
+    deleted_states: &Value,
+    deleted_count: usize,
+    guid: &str,
+    state: u8,
+) -> TrimmedDeletedStates {
+    let mut guids = deleted_guids.to_vec();
+    let mut states = deleted_states.as_object().cloned().unwrap_or_default();
+    let mut count = deleted_count;
+    if state > 0 {
+        if states.get(guid).map_or(true, |value| !is_truthy(value)) {
+            count += 1;
+        }
+        guids.insert(0, guid.to_owned());
+        states.insert(guid.to_owned(), Value::from(state));
+    }
+    TrimmedDeletedStates {
+        deleted_guids: guids,
+        deleted_states: Value::Object(states),
+        deleted_count: count,
+        trimmed: false,
+    }
+}
+
+pub fn merge_seen_states(deleted_states: &Value, current_states: &Value) -> Value {
+    let mut merged = deleted_states.as_object().cloned().unwrap_or_default();
+    if let Some(current) = current_states.as_object() {
+        for (guid, state) in current {
+            merged.insert(guid.clone(), state.clone());
+        }
+    }
+    Value::Object(merged)
+}
+
 pub fn trim_feed_items(
     item_guids: &[String],
     items_by_guid: &Value,
@@ -115,6 +151,25 @@ fn is_truthy(value: &Value) -> bool {
 mod tests {
     use super::{trim_deleted_states, trim_feed_items};
     use serde_json::json;
+
+
+    #[test]
+    fn deleted_state_add_and_merge_preserve_existing_feed_precedence() {
+        let added = super::add_deleted_state(
+            &["old".into()],
+            &json!({"old":1}),
+            1,
+            "new",
+            2,
+        );
+        assert_eq!(added.deleted_guids, vec!["new", "old"]);
+        assert_eq!(added.deleted_count, 2);
+        let merged = super::merge_seen_states(
+            &json!({"gone":2,"same":1}),
+            &json!({"same":2,"live":1}),
+        );
+        assert_eq!(merged, json!({"gone":2,"same":2,"live":1}));
+    }
 
     #[test]
     fn feed_item_retention_keeps_only_the_newest_twice_the_display_limit() {
