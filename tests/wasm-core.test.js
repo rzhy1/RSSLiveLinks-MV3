@@ -61,6 +61,18 @@ test('WASM item diff preserves stable keys and update statistics', () => {
 
 
 
+
+test('WASM replacement config normalizer preserves imported settings and reset semantics', () => {
+  const plan = JSON.parse(wasm.replace_config_plan_json(JSON.stringify({
+    id: 'RSS Live Links',
+    options: { subscriptions: [{ url: 'https://example.com/feed' }], maxItems: 25 }
+  })));
+  assert.equal(plan.options.maxItems, 25);
+  assert.deepEqual(plan.options.groups, {});
+  assert.equal(plan.hasSeenStates, false);
+  assert.deepEqual(plan.seenStates, {});
+});
+
 test('WASM configuration merge plan preserves existing subscriptions and seen states', () => {
   const plan = JSON.parse(wasm.merge_config_plan_json(
     JSON.stringify({ subscriptions: [{ url: 'https://example.com/a' }] }),
