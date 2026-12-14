@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn parses_rss20_with_cdata_relative_links_and_dates() {
-        let source = include_str!("../../../../../tests/fixtures/rss20.xml");
+        let source = include_str!("../../../../tests/fixtures/rss20.xml");
         let parsed = parse_feed(source, "https://example.com/feed.xml", None).unwrap();
         assert_eq!(parsed.metadata.feed_title.as_deref(), Some("RSS 2.0 fixture"));
         assert_eq!(parsed.items.len(), 1);
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn parses_atom10_namespaces_and_alternate_links() {
-        let source = include_str!("../../../../../tests/fixtures/atom10.xml");
+        let source = include_str!("../../../../tests/fixtures/atom10.xml");
         let parsed = parse_feed(source, "https://example.com/atom.xml", None).unwrap();
         assert_eq!(parsed.metadata.feed_title.as_deref(), Some("Atom 1.0 fixture"));
         assert_eq!(parsed.metadata.more_stories.as_deref(), Some("https://example.com/"));
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn parses_json_feed() {
-        let source = include_str!("../../../../../tests/fixtures/jsonfeed.json");
+        let source = include_str!("../../../../tests/fixtures/jsonfeed.json");
         let parsed = parse_feed(source, "https://example.com/feed.json", None).unwrap();
         assert_eq!(parsed.metadata.feed_title.as_deref(), Some("JSON Feed fixture"));
         assert_eq!(parsed.items[0].guid, "json-item-1");
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn rejects_malformed_xml_and_empty_responses() {
-        let invalid = include_str!("../../../../../tests/fixtures/invalid.xml");
+        let invalid = include_str!("../../../../tests/fixtures/invalid.xml");
         assert!(parse_feed(invalid, "https://example.com/feed.xml", None).is_err());
         assert!(parse_feed("  ", "https://example.com/feed.xml", None).is_err());
     }
