@@ -172,7 +172,7 @@ test('WASM retention keeps newest Feed items and unique deleted seen states', ()
 });
 
 
-test('Feed JavaScript adapter uses real WASM for retention and seen-state transitions', () => {
+test('Feed adapter keeps visible-item counters and uses WASM for deleted-state helpers', () => {
   const vm = require('node:vm');
   const utilities = fs.readFileSync(path.join(__dirname, '..', 'utilities.js'), 'utf8');
   const feedSource = fs.readFileSync(path.join(__dirname, '..', 'feed.js'), 'utf8');
@@ -210,18 +210,18 @@ test('Feed JavaScript adapter uses real WASM for retention and seen-state transi
   feed._seenStates = { a: 0, b: 1, c: 2 };
   feed.data.itemGuids = ['a', 'b', 'c', 'd'];
   feed._setState();
-  assert.equal(feed._unseenCount, 2);
-  assert.equal(feed._unreadCount, 3);
+  assert.equal(feed._unseenCount, 1);
+  assert.equal(feed._unreadCount, 2);
 
   feed.setSeen('a');
   assert.equal(feed._seenStates.a, 1);
-  assert.equal(feed._unseenCount, 1);
+  assert.equal(feed._unseenCount, 0);
   feed.setRead('b');
   assert.equal(feed._seenStates.b, 2);
-  assert.equal(feed._unreadCount, 2);
+  assert.equal(feed._unreadCount, 1);
   feed.unsetRead('b');
   assert.equal(feed._seenStates.b, 1);
-  assert.equal(feed._unreadCount, 3);
+  assert.equal(feed._unreadCount, 2);
 
   feed.deletedSeenStates.addDeletedState('gone', 2);
   const merged = feed.getSeenStates();
