@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{diff_items, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
+use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
@@ -41,6 +41,22 @@ pub fn diff_items_json(
 }
 
 
+
+
+#[wasm_bindgen]
+pub fn detect_content_format_wasm(content: &str) -> String {
+    detect_content_format(content).to_owned()
+}
+
+#[wasm_bindgen]
+pub fn is_likely_feed_content_wasm(content: &str) -> bool {
+    is_likely_feed_content(content)
+}
+
+#[wasm_bindgen]
+pub fn normalize_url_wasm(value: &str) -> String {
+    normalize_url(value)
+}
 
 /// Produces bookmark create/move/update/delete operations; JS executes Chrome APIs.
 #[wasm_bindgen]
@@ -133,8 +149,14 @@ mod tests {
 
 
 
+
     #[test]
-    fn bookmark_plan_is_available_to_javascript() {
+    fn discovery_helpers_are_exposed_to_javascript() {
+        assert_eq!(super::detect_content_format_wasm("<rss><channel/></rss>"), "rss");
+        assert!(super::is_likely_feed_content_wasm("<rss><channel><item/></channel></rss>"));
+        assert_eq!(super::normalize_url_wasm("http://EXAMPLE.com/a/"), "https://example.com/a");
+    }
+\n    #[test]\n    fn bookmark_plan_is_available_to_javascript() {
         let plan = super::plan_bookmark_updates_json(
             r#"[{"bookmarkId":"a","modified":true,"title":"A"}]"#,
             r#"[{"id":"a","title":"Old"}]"#,
