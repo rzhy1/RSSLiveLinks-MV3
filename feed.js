@@ -200,6 +200,16 @@ Feed.prototype.getItems = function() {
 
 Feed.prototype.getSeenStates = function() {
 	var states = this.deletedSeenStates.getSeenStates();
+    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+    if (rust && rust.merge_seen_states_json) {
+        try {
+            return JSON.parse(rust.merge_seen_states_json(
+                JSON.stringify(states), JSON.stringify(this._seenStates || {})
+            ));
+        } catch (error) {
+            console.warn('[RSS Live Links] Rust seen-state merge fallback:', error);
+        }
+    }
 	for (var guid in this._seenStates) {
 		states[guid] = this._seenStates[guid];
 	}
@@ -740,9 +750,22 @@ function DeletedSeenStates () {
 
 	this.addDeletedState = function(guid, state) {
 		if (state > 0) {
-			if (!deletedStates[guid]) {
-				deletedCount++;
-			}
+            var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+            if (rust && rust.add_deleted_state_json) {
+                try {
+                    var added = JSON.parse(rust.add_deleted_state_json(
+                        JSON.stringify(deletedGuids), JSON.stringify(deletedStates),
+                        deletedCount, guid, state
+                    ));
+                    deletedGuids = added.deletedGuids;
+                    deletedStates = added.deletedStates;
+                    deletedCount = added.deletedCount;
+                    return;
+                } catch (error) {
+                    console.warn('[RSS Live Links] Rust deleted-state add fallback:', error);
+                }
+            }
+			if (!deletedStates[guid]) deletedCount++;
 			deletedGuids.unshift(guid);
 			deletedStates[guid] = state;
 		}
