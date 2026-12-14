@@ -1,0 +1,41 @@
+name: JS vs Rust WASM benchmark
+on:
+  push:
+    branches: [ "bench/js-vs-rust-wasm" ]
+    paths:
+      - "benchmarks/**"
+      - ".github/workflows/benchmark.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build native-compatible WASM module
+        working-directory: rust
+        run: cargo build -p rssll-wasm --release --target wasm32-unknown-unknown
+      - name: Install wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate Node bindings
+        working-directory: rust
+        run: |
+          wasm-bindgen --target nodejs --out-dir target/node-bindings --out-name rssll_wasm target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+      - name: Run benchmark
+        run: node --expose-gc benchmarks/js-vs-rust.js | tee benchmark-results.json
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: js-vs-rust-wasm-benchmark
+          path: benchmark-results.json
+          if-no-files-found: error
+          retention-days: 30
