@@ -9,6 +9,7 @@ on:
       - "feedWorker.js"
       - "feed.js"
       - "bookmarks.js"
+      - "background.js"
       - "rust-loader.js"
       - "background.html"
       - "manifest.json"
@@ -70,6 +71,7 @@ jobs:
           node --check feedWorker.js
           node --check feed.js
           node --check bookmarks.js
+          node --check background.js
           node --check rust-loader.js
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
