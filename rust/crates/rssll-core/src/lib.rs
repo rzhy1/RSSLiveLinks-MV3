@@ -2,12 +2,14 @@
 
 pub mod bookmarks;
 pub mod diff;
+pub mod discovery;
 pub mod model;
 pub mod parser;
 pub mod state;
 
 pub use bookmarks::{plan_bookmark_updates, BookmarkAction, BookmarkItem, BookmarkNode, BookmarkPlan};
 pub use diff::{content_fingerprint, diff_items};
+pub use discovery::{detect_content_format, is_likely_feed_content, normalize_url};
 pub use model::{FeedItem, FeedMetadata, ItemDiff, ItemDiffStats, ParsedFeed};
 pub use parser::{parse_feed, FeedParseError};
 pub use state::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms, ProxyDecision, SeenCounts, SeenTransition};
