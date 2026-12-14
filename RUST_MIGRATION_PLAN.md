@@ -120,7 +120,7 @@ tests/
 4. **阶段四：刷新状态机与网络策略（部分纯函数已迁移）**  
    generation、TTL、失败退避、代理偏好和第十轮强制直连决策已提供 Rust/WASM 实现；继续迁移刷新生命周期和策略决策。JS 继续实际执行 fetch/XHR。验证 200/304/4xx/5xx/522、超时、断网、并发和旧响应竞态。
 5. **阶段五：书签/存储/消息适配（书签差异计划已迁移）**  
-   书签 create/move/update/delete 计划已由 Rust 计算，Chrome Bookmarks API 仍由 JS 执行；后续迁移配置转换和消息数据模型，并提供旧数据兼容、导入导出和回滚验证。
+   书签 create/move/update/delete 计划、配置替换归一化和配置合并计划已由 Rust 计算；Chrome Bookmarks API、localStorage 写入和 UI 更新仍由 JS 执行。后续迁移消息数据模型，并提供旧数据兼容、导入导出和回滚验证。
 6. **阶段六：UI 与发布打包评估**  
    只有在核心稳定后才评估是否把 Popup/Options 改成 Rust/WASM UI；完善 Edge/Chrome 打包、CSP、安装升级、性能、内存和回归测试。
 
