@@ -11,6 +11,42 @@ pub struct ConfigMergePlan {
     pub seen_states_changed: bool,
 }
 
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceConfigPlan {
+    pub options: Value,
+    pub seen_states: Value,
+    pub has_seen_states: bool,
+}
+
+/// Normalizes an imported replacement config while leaving persistence to JavaScript.
+pub fn replace_config_plan(incoming_config: &Value) -> Result<ReplaceConfigPlan, String> {
+    if incoming_config.get("id").and_then(Value::as_str) != Some("RSS Live Links") {
+        return Err("Invalid configuration file".into());
+    }
+    let mut options = Map::new();
+    options.insert("subscriptions".into(), Value::Array(Vec::new()));
+    options.insert("groups".into(), Value::Object(Map::new()));
+    if let Some(imported_options) = incoming_config.get("options").and_then(Value::as_object) {
+        for (key, value) in imported_options {
+            options.insert(key.clone(), value.clone());
+        }
+    }
+    let imported_seen_states = incoming_config.get("seenStates");
+    let has_seen_states = imported_seen_states.is_some_and(is_truthy);
+    let seen_states = if has_seen_states {
+        imported_seen_states.cloned().unwrap_or(Value::Null)
+    } else {
+        Value::Object(Map::new())
+    };
+    Ok(ReplaceConfigPlan {
+        options: Value::Object(options),
+        seen_states,
+        has_seen_states,
+    })
+}
+
 /// Plans the existing mergeConfig behavior without mutating browser storage.
 pub fn merge_config_plan(
     current_options: &Value,
@@ -88,6 +124,19 @@ fn is_truthy(value: &Value) -> bool {
 mod tests {
     use super::merge_config_plan;
     use serde_json::json;
+
+
+    #[test]
+    fn replacement_config_keeps_default_groups_and_detects_missing_seen_states() {
+        let plan = super::replace_config_plan(&json!({
+            "id":"RSS Live Links",
+            "options":{"subscriptions":[{"url":"https://example.com"}],"maxItems":50}
+        })).unwrap();
+        assert_eq!(plan.options["groups"], json!({}));
+        assert_eq!(plan.options["maxItems"], 50);
+        assert!(!plan.has_seen_states);
+        assert_eq!(plan.seen_states, json!({}));
+    }
 
     #[test]
     fn merges_only_missing_subscriptions_and_seen_states() {
