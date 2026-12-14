@@ -21,13 +21,13 @@ build-rust-wasm.cmd
 
 ## CI 构建产物
 
-Rust/WASM 工作流会生成 Artifact：
+Rust/WASM 工作流会生成两个 Artifact：
 
-- 名称：`rssll-wasm-extension-assets`
-- 内容：浏览器加载器 JS 与 WASM 二进制
-- 产物保留期：14 天
+- `rss-live-links-mv3-rust-wasm`：完整可解压安装的扩展目录 ZIP，已包含 Rust/WASM 文件。
+- `rssll-wasm-extension-assets`：仅包含浏览器加载器 JS 与 WASM 二进制，供已有源码目录补充使用。
+- 产物保留期：14 天。
 
-下载 Artifact 后，将其中的文件放入仓库根目录的 `wasm/` 文件夹，再重新加载扩展。
+下载完整扩展 ZIP 后解压到一个独立目录，在 Edge/Chrome 的扩展管理页选择“加载解压缩的扩展程序”。如果只下载 WASM assets，则将文件放入仓库根目录 `wasm/` 文件夹，再重新加载扩展。
 
 ## 重要说明
 
