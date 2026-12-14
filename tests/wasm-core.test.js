@@ -215,7 +215,7 @@ test('Feed adapter keeps visible-item counters and uses WASM for deleted-state h
 
   feed.setSeen('a');
   assert.equal(feed._seenStates.a, 1);
-  assert.equal(feed._unseenCount, 1);
+  assert.equal(feed._unseenCount, 0);
   feed.setRead('b');
   assert.equal(feed._seenStates.b, 2);
   assert.equal(feed._unreadCount, 1);
