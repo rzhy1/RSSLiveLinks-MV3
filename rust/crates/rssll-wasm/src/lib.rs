@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, replace_config_plan, normalize_url, parse_feed, plan_bookmark_updates, BookmarkItem, BookmarkNode, FeedItem};
+use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, replace_config_plan, normalize_url, parse_feed, plan_bookmark_updates, trim_deleted_states, trim_feed_items, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
