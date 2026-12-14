@@ -7,6 +7,9 @@ on:
       - ".github/workflows/edge-benchmark.yml"
       - "rust/**"
       - "tests/fixtures/**"
+      - "background.html"
+      - "background.js"
+      - "feedWorker.js"
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +36,11 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
+      - name: Check extension instrumentation syntax
+        run: |
+          node --check background.js
+          node --check feedWorker.js
+          node --check benchmarks/edge/extension-probe.js
       - name: Run parser parity and browser benchmark
         run: node benchmarks/edge/run-headless.mjs
       - name: Upload browser benchmark result
