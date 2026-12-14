@@ -61,6 +61,18 @@ test('fallback source hash is deterministic and explicitly names its non-cryptog
   assert.equal(core.sha256Sync('A😀B'), 'sync_3642b5e_4');
 });
 
+
+test('content fingerprint matches the Rust UTF-16 FNV-1a vector', () => {
+  const core = loadCore();
+  const item = {
+    guid: 'x',
+    title: '😀',
+    url: 'https://example.com/🦀',
+    description: '正文'
+  };
+  assert.equal(core.contentFingerprint(item), '2c08e101');
+});
+
 test('item diff assigns deterministic fingerprint suffixes to duplicate GUID entries', () => {
   const core = loadCore();
   const data = makeData([{ guid: 'old', title: 'Old', url: '', description: '' }]);
