@@ -58,12 +58,12 @@ test('fallback source hash is deterministic and explicitly names its non-cryptog
   assert.notEqual(first, core.sha256Sync('<rss><channel><title>x</title></channel></rss>'));
 });
 
-test('item diff retains distinct duplicate GUID entries and drops exact duplicates', () => {
+test('item diff assigns deterministic fingerprint suffixes to duplicate GUID entries', () => {
   const core = loadCore();
   const data = makeData([{ guid: 'old', title: 'Old', url: '', description: '' }]);
   const first = { guid: 'shared', title: 'A', url: 'https://example.com/a', description: 'one' };
   const second = { guid: 'shared', title: 'B', url: 'https://example.com/b', description: 'two' };
-  const exactDuplicate = { ...first };
+  const exactDuplicate = { ...second };
 
   const changed = core.processItems(data, [first, second, exactDuplicate]);
   const result = data.response.feed;
