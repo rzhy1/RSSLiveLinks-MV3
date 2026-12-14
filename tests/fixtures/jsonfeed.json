@@ -1,0 +1,15 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "JSON Feed fixture",
+  "home_page_url": "https://example.com/",
+  "feed_url": "https://example.com/feed.json",
+  "items": [
+    {
+      "id": "json-item-1",
+      "url": "https://example.com/posts/json",
+      "title": "JSON item",
+      "content_text": "JSON Feed body",
+      "date_published": "2025-12-01T10:00:00Z"
+    }
+  ]
+}
