@@ -359,6 +359,16 @@ mod tests {
     use super::parse_feed;
 
     #[test]
+    fn xml_empty_and_missing_titles_keep_legacy_fallbacks() {
+        let source = "<rss><channel><title></title><item><guid>empty</guid><title></title></item><item><guid>space</guid><title> </title></item><item><guid>missing</guid></item></channel></rss>";
+        let parsed = parse_feed(source, "https://example.com/feed.xml", None).unwrap();
+        assert_eq!(parsed.metadata.feed_title.as_deref(), Some("Unknown Feed"));
+        assert_eq!(parsed.items[0].title.as_deref(), Some("Unknown title"));
+        assert_eq!(parsed.items[1].title, None);
+        assert_eq!(parsed.items[2].title.as_deref(), Some("Unknown title"));
+    }
+
+    #[test]
     fn parses_rss20_with_cdata_relative_links_and_dates() {
         let source = include_str!("../../../../tests/fixtures/rss20.xml");
         let parsed = parse_feed(source, "https://example.com/feed.xml", None).unwrap();
