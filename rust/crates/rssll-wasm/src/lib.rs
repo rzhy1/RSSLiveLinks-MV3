@@ -8,8 +8,8 @@ pub fn source_hash(text: &str) -> String {
 
 /// Exposes a stable adapter version for startup diagnostics and parity checks.
 #[wasm_bindgen]
-pub fn core_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+pub fn core_version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
 }
 
 #[cfg(test)]
