@@ -59,6 +59,16 @@ test('WASM item diff preserves stable keys and update statistics', () => {
 });
 
 
+
+test('WASM discovery helpers classify content and normalize candidate URLs', () => {
+  assert.equal(wasm.detect_content_format_wasm('<rss><channel/></rss>'), 'rss');
+  assert.equal(wasm.detect_content_format_wasm('<html><body>page</body></html>'), 'unknown');
+  assert.equal(wasm.detect_content_format_wasm('{"items":[]}'), 'json-feed');
+  assert.equal(wasm.is_likely_feed_content_wasm('<rss><channel><item/></channel></rss>'), true);
+  assert.equal(wasm.is_likely_feed_content_wasm('<html><body><item>not a feed</item></body></html>'), false);
+  assert.equal(wasm.normalize_url_wasm('http://Example.COM/path/?q=1#fragment'), 'https://example.com/path?q=1');
+});
+
 test('WASM bookmark planner matches create/move/update/delete semantics', () => {
   const plan = JSON.parse(wasm.plan_bookmark_updates_json(
     JSON.stringify([
