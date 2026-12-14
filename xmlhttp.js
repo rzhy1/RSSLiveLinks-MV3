@@ -295,15 +295,9 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     if (this.failed) return;
     const { url, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
 
-    // 404/410：订阅地址失效，禁止代理重试。
-    // 429：源站限流，禁止通过代理重复请求；交由 Feed 级退避策略安排下一轮。
+    // 404/410：订阅地址失效；429：请求被限流。三者都不再转交公共代理重试，
+    // 避免重复请求无效地址或放大源站限流，后续由 Feed 的失败退避安排重试。
     const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
-    if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410 ||
-        (lastAttempt.status === 429 && !String(lastAttempt.endpoint).includes('proxy') &&
-         lastAttempt.endpoint !== 'allorigins.win'))) {
-        this._fail(errorMessage);
-        return;
-    }
     if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410 || lastAttempt.status === 429)) {
         this._fail(errorMessage);
         return;
