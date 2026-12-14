@@ -141,3 +141,19 @@ test('WASM Feed state helpers preserve seen/read counters and retry decisions', 
   assert.equal(wasm.stale_request_threshold_ms_wasm(0), 150000);
   assert.equal(wasm.next_request_generation_wasm(9), 10);
 });
+
+
+test('WASM diff removes exact repeats of the first item with a shared GUID', () => {
+  const first = { guid: 'shared', title: 'First', url: '/first', description: 'same' };
+  const second = { guid: 'shared', title: 'Second', url: '/second', description: 'different' };
+  const result = JSON.parse(wasm.diff_items_json(
+    '[]',
+    '{}',
+    JSON.stringify([first, second, { ...first }, { ...second }]),
+    0
+  ));
+  assert.equal(result.itemGuids[0], 'shared');
+  assert.match(result.itemGuids[1], /^shared#[0-9a-f]+$/);
+  assert.equal(result.stats.additions, 2);
+  assert.equal(Object.keys(result.itemsByGuid).length, 2);
+});
