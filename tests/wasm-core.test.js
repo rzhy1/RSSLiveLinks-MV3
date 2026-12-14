@@ -22,6 +22,11 @@ test('WASM parser handles RSS 2.0, Atom 1.0 and JSON Feed fixtures', () => {
   assert.equal(rss.items[0].url, 'https://example.com/posts/one');
   assert.match(rss.items[0].description, /& and <markup>/);
 
+  const rdf = JSON.parse(wasm.parse_feed_json(fixture('rss10.rdf'), 'https://example.com/rss10.rdf', null));
+  assert.equal(rdf.metadata.feedTitle, 'RSS 1.0 fixture');
+  assert.equal(rdf.metadata.faviconUrl, 'https://example.com/icon.png');
+  assert.equal(rdf.items[0].guid, 'https://example.com/posts/rdf');
+
   const atom = JSON.parse(wasm.parse_feed_json(fixture('atom10.xml'), 'https://example.com/atom.xml', null));
   assert.equal(atom.metadata.moreStories, 'https://example.com/');
   assert.equal(atom.items[0].url, 'https://example.com/posts/atom');
