@@ -32,7 +32,7 @@ pub fn merge_config_plan(
     let mut mods = false;
 
     if let Some(value) = incoming_config.get("options").and_then(|options| options.get("subscriptions")) {
-        if !value.is_null() && value != &Value::Bool(false) && value != &Value::String(String::new()) {
+        if is_truthy(value) {
             let incoming = value.as_array().ok_or_else(|| "Configuration subscriptions must be an array".to_owned())?;
             for feed in incoming {
                 let url = feed.get("url").and_then(Value::as_str);
@@ -49,14 +49,14 @@ pub fn merge_config_plan(
     if seen_states_changed {
         if let Some(incoming_states) = incoming_config.get("seenStates").and_then(Value::as_object) {
             for (url, state) in incoming_states {
-                if seen_states.get(url).is_none_or(Value::is_null) {
+                if seen_states.get(url).map_or(true, Value::is_null) {
                     seen_states.insert(url.clone(), state.clone());
                 }
             }
         } else if let Some(incoming_states) = incoming_config.get("seenStates").and_then(Value::as_array) {
             for (index, state) in incoming_states.iter().enumerate() {
                 let key = index.to_string();
-                if seen_states.get(&key).is_none_or(Value::is_null) {
+                if seen_states.get(&key).map_or(true, Value::is_null) {
                     seen_states.insert(key, state.clone());
                 }
             }
