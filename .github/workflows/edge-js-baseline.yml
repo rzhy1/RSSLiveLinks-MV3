@@ -1,0 +1,28 @@
+name: Legacy JS baseline instrumentation
+on:
+  push:
+    branches: ["bench/edge-js-baseline"]
+    paths:
+      - "background.html"
+      - "background.js"
+      - "feedWorker.js"
+      - "benchmarks/edge/**"
+      - ".github/workflows/edge-js-baseline.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate baseline instrumentation
+        run: |
+          node --check background.js
+          node --check feedWorker.js
+          node --check benchmarks/edge/extension-probe.js
+          test -f manifest.json
+          test -f background.html
