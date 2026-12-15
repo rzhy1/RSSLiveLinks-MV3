@@ -259,3 +259,32 @@ test('HTTP 429 Retry-After is propagated to the feed retry scheduler', async () 
   assert.ok(result.ctx.retryAfterMs >= 119000);
   assert.ok(result.ctx.retryAfterMs <= 120000);
 });
+
+
+test('duplicate active feed URLs share one transport and fan out success callbacks', async () => {
+  let requests = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; this.status = 200; this.responseText = '<rss/>'; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {
+      requests++;
+      queueMicrotask(() => {
+        this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  const url = 'https://example.com/shared.xml';
+  const results = [];
+  const done = (ctx, _doc, text) => results.push(ctx.id + ':' + text);
+  const fail = (_ctx, error) => assert.fail(error);
+  manager.runRequest(url, { id: 'first' }, done, fail, 5, false);
+  manager.runRequest(url, { id: 'second' }, done, fail, 5, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests, 1);
+  assert.deepEqual(results.sort(), ['first:<rss/>', 'second:<rss/>']);
+  assert.equal(manager.inFlight.size, 0);
+});
