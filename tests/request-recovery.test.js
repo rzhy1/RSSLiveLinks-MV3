@@ -603,7 +603,7 @@ test('weighted manual refresh priorities sort slow feeds ahead of normal queue e
   manager.runRequest('https://example.com/normal.xml', {}, done, fail, 5, false, 0);
 
   assert.deepEqual(
-    manager.requestQueue.map(item => item.url),
+    Array.from(manager.requestQueue, item => item.url),
     [
       'https://example.com/slow.xml',
       'https://example.com/medium.xml',
