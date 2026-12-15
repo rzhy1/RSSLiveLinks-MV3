@@ -19,6 +19,33 @@ function loadScript(file, globals = {}) {
   return context;
 }
 
+test('scheduler A/B switch changes only ordering and preserves stable FIFO ties', () => {
+  const fifoContext = loadScript('feed.js', {
+    window: { localStorage: { getItem: key => key === 'RSSLL_SCHEDULER_MODE' ? 'fifo' : null } }
+  });
+  const lptContext = loadScript('feed.js', {
+    window: { localStorage: { getItem: key => key === 'RSSLL_SCHEDULER_MODE' ? 'lpt' : null } }
+  });
+  const feeds = [
+    { name: 'fast', _avgRequestDurationMs: 100 },
+    { name: 'slow-a', _avgRequestDurationMs: 900 },
+    { name: 'medium', _avgRequestDurationMs: 400 },
+    { name: 'slow-b', _avgRequestDurationMs: 900 }
+  ];
+
+  assert.deepEqual(
+    Array.from(fifoContext.prioritizeFeedsByHistoricalDuration(feeds), feed => feed.name),
+    ['fast', 'slow-a', 'medium', 'slow-b']
+  );
+  assert.deepEqual(
+    Array.from(lptContext.prioritizeFeedsByHistoricalDuration(feeds), feed => feed.name),
+    ['slow-a', 'slow-b', 'medium', 'fast']
+  );
+  assert.equal(fifoContext.getFeedPriorityScore(feeds[0]), 0);
+  assert.equal(lptContext.getFeedPriorityScore(feeds[0]), 100);
+  assert.equal(fifoContext.getFeedPriorityScore(null), 0);
+});
+
 test('transport diagnostics retain both direct failure and proxy HTTP 522', async () => {
   const requests = [];
   const outcomes = [
