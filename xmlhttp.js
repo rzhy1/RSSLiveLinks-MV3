@@ -53,6 +53,7 @@ function XMLHttpRequestManager() {
     this.activeRequests = 0;
     this.maxRunning = 4;
     this.failedUntil = new Map();
+    this.inFlight = new Map();
     this.permanentFailureCooldownMs = 15 * 60 * 1000;
 }
 
@@ -78,6 +79,15 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
 };
 
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
+    const existing = this.inFlight.get(url);
+    if (existing) {
+        existing.subscribers.push({ context: context, doneFunc: doneFunc, failFunc: failFunc });
+        if (priority) {
+            const queued = this.requestQueue.findIndex(item => item.url === url);
+            if (queued > 0) this.requestQueue.unshift(this.requestQueue.splice(queued, 1)[0]);
+        }
+        return;
+    }
     const cooldownUntil = this.failedUntil.get(url) || 0;
     if (cooldownUntil > Date.now() && !priority) {
         failFunc(context, 'Feed is cooling down after HTTP 404/410; retry available in ' + Math.ceil((cooldownUntil - Date.now()) / 1000) + ' seconds');
@@ -101,9 +111,12 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         startedAt: 0,
         totalBudgetMs: Math.max(1, parseInt(timeout, 10) || 45) * 1000 * (Math.max(1, (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)) + 1),
         retryAfterMs: 0,
+        subscribers: [],
+        completed: false,
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
+    this.inFlight.set(url, requestData);
     // 同一订阅只允许一个待执行任务。手动刷新可将旧的排队任务提升到队首；
     // 普通自动调度遇到重复 URL 则直接合并，避免队列堆积和过期请求抢占并发槽。
     const queuedIndex = this.requestQueue.findIndex(function(item) { return item.url === url; });
@@ -154,6 +167,17 @@ XMLHttpRequestor.prototype._fail = function(errorMessage) {
     );
     this._releaseSlot();
     this.requestData.failFunc(this.requestData.context, `All attempts failed: ${this.requestData.url}\n${history.join("\n") || errorMessage}`);
+};
+
+XMLHttpRequestor.prototype._completeSuccess = function(doc, text) {
+    if (this.failed || this.requestData.completed) return;
+    this.requestData.completed = true;
+    this.manager.inFlight.delete(this.requestData.url);
+    this._releaseSlot();
+    this.requestData.doneFunc(this.requestData.context, doc, text);
+    (this.requestData.subscribers || []).forEach(function (subscriber) {
+        try { subscriber.doneFunc(subscriber.context, doc, text); } catch (e) { console.error('Coalesced success callback failed', e); }
+    });
 };
 
 XMLHttpRequestor.prototype._run = function() {
@@ -215,9 +239,8 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
         settled = true;
         clearTimeout(timer);
         if (!errMessage) {
-            this._releaseSlot();
             if (context) context.usedProxy = false;
-            doneFunc(context, null, text);
+            this._completeSuccess(null, text);
             return;
         }
         this.requestData.attemptHistory.push({
@@ -301,7 +324,7 @@ XMLHttpRequestor.prototype._runXhr = function() {
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
                 if (context) context.usedProxy = !!isProxied;
-                doneFunc(context, null, xhr.responseText);
+                this._completeSuccess(null, xhr.responseText);
             } else {
                 const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
                 recordAttempt(reason); this.handleFailure(reason, false);
