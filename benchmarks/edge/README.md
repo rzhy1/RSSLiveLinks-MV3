@@ -88,19 +88,19 @@ Validation rerun requested after correcting test assertion.
 在 Offscreen DevTools Console 中执行以下一条命令并刷新 Offscreen 页面：
 
 ```js
-localStorage.setItem("RSSLL_SCHEDULER_MODE", "fifo"); location.reload();
+localStorage.setItem("RSSLL_SCHEDULER_MODE", "fifo");
 ```
 
 或切换到历史耗时优先：
 
 ```js
-localStorage.setItem("RSSLL_SCHEDULER_MODE", "lpt"); location.reload();
+localStorage.setItem("RSSLL_SCHEDULER_MODE", "lpt");
 ```
 
-确认探针开启后，每轮导出 JSON 顶层会有 `scheduler_mode`，必须分别显示 `fifo` 和 `lpt`。未设置或非法值默认使用 `lpt`。完成测试后可恢复现有默认行为：
+切换后不需要、也不要 reload Offscreen：调度模式会在每次批量刷新时即时读取，而 reload 会重建 Feed 对象并丢失当前会话中的历史耗时样本，导致 LPT 退化成原始顺序。确认探针开启后，每轮导出 JSON 顶层会有 `scheduler_mode`，必须分别显示 `fifo` 和 `lpt`。未设置或非法值默认使用 `lpt`。完成测试后可恢复现有默认行为：
 
 ```js
-localStorage.removeItem("RSSLL_SCHEDULER_MODE"); location.reload();
+localStorage.removeItem("RSSLL_SCHEDULER_MODE");
 ```
 
 ### 实验步骤
