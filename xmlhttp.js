@@ -413,6 +413,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.isProxied = false;
         this.requestData.proxyIndex = -1;
         this.requestData.directTried = true;
+        this.requestData.isRetrying = true;
         this.requestData.requeuedAt = Date.now();
         this.manager.retryQueue.push(this.requestData);
         this._releaseSlot();
@@ -450,6 +451,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     }
 
     // 排队顺序：先入队再归还槽位；正常任务队列优先于重试队列。
+    this.requestData.isRetrying = true;
     this.requestData.requeuedAt = Date.now();
     this.manager.retryQueue.push(this.requestData);
     this._releaseSlot();
