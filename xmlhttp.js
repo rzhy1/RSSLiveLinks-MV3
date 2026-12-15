@@ -196,10 +196,29 @@ XMLHttpRequestor.prototype._releaseSlot = function() {
     this.manager._requestFinished();
 };
 
+// 将实际请求生命周期耗时回写到 Feed。起点是请求真正取得并发槽位的时刻，
+// 不包含初始队列等待；重试与重试排队时间计入，便于下一轮优先启动历史长尾源。
+XMLHttpRequestor.prototype._recordFeedDuration = function() {
+    const startedAt = this.requestData.startedAt || this.requestData.firstStartedAt;
+    if (!startedAt) return;
+    const duration = Math.max(0, Date.now() - startedAt);
+    const contexts = [this.requestData.context].concat(
+        (this.requestData.subscribers || []).map(function(subscriber) { return subscriber.context; })
+    );
+    contexts.forEach(function(context) {
+        const feed = context && context.testing && context.testing.feed;
+        if (!feed) return;
+        const previous = Number(feed._avgRequestDurationMs) || 0;
+        // 指数移动平均，降低单次网络抖动对后续队列排序的影响。
+        feed._avgRequestDurationMs = previous > 0 ? previous * 0.7 + duration * 0.3 : duration;
+    });
+};
+
 // 终止失败：统一出口，保证只回调一次、只归还一次槽位
 XMLHttpRequestor.prototype._fail = function(errorMessage) {
     if (this.failed || this.requestData.completed) return;
     this.failed = true;
+    this._recordFeedDuration();
     this.manager.inFlight.delete(this.requestData.url);
     if (this.requestData.context) this.requestData.context.retryAfterMs = this.requestData.retryAfterMs || 0;
     const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
@@ -221,6 +240,7 @@ XMLHttpRequestor.prototype._fail = function(errorMessage) {
 XMLHttpRequestor.prototype._completeSuccess = function(doc, text) {
     if (this.failed || this.requestData.completed) return;
     this.requestData.completed = true;
+    this._recordFeedDuration();
     this.manager.inFlight.delete(this.requestData.url);
     this._releaseSlot();
     this.requestData.doneFunc(this.requestData.context, doc, text);
