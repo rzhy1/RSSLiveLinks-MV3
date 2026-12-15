@@ -37,7 +37,7 @@
 3. 在 Offscreen DevTools Console 执行：
    `localStorage.setItem("RSSLL_BENCHMARK", "1"); location.reload();`
 4. 重新打开 Offscreen DevTools，执行 `RSSLLBench.status()` 确认 enabled 为 true。
-5. 让同一批订阅源完成一次刷新。探针会记录每轮刷新总耗时、订阅数、每个订阅的网络等待、解析、差异计算、worker 总耗时，以及 Offscreen JS heap 前后快照。
+5. 让同一批订阅源完成一次刷新。探针会记录每轮刷新总耗时、订阅数、每个订阅的网络等待、解析、差异计算、worker 总耗时，以及 Offscreen JS heap 刷新前、刷新中（约 25%/50%/75% Feed 完成时）和刷新后快照。
 6. 执行 `copy(RSSLLBench.export())` 复制 JSON 结果。Edge 任务管理器（Shift+Esc）同时记录 RSS Live Links / Offscreen 相关进程在刷新前、刷新中、刷新后的内存。至少进行 10 次热刷新，并单独记录一次扩展冷启动。
 7. 测完后执行 `localStorage.removeItem("RSSLL_BENCHMARK"); location.reload();` 关闭探针。
 
@@ -52,7 +52,7 @@
 - 每次刷新完成时间及失败/超时订阅数；
 - Edge 任务管理器中扩展相关进程的峰值和稳定内存。
 
-本分支探针为当前候选版本提供阶段明细；原版总刷新时间和进程内存可用 Edge DevTools Performance 录制及 Edge 任务管理器采集。不要将不同 Edge 配置文件的扩展内存进程混在一起统计。
+本分支探针为当前候选版本提供阶段明细及 `memory_during` 的分阶段 JS Heap 快照；原版总刷新时间和进程内存可用 Edge DevTools Performance 录制及 Edge 任务管理器采集。不要将不同 Edge 配置文件的扩展内存进程混在一起统计。
 
 
 ## 第二轮性能优化候选分支
@@ -62,8 +62,8 @@
 - 条目差异计算恢复为 feedWorker.js 内原生 JavaScript，不再把旧 GUID、完整旧条目 Map 和新条目数组分别 JSON.stringify 后送入 WASM，再 JSON.parse 返回值。
 - Rust diff 核心仍保留在 Rust crate 和原生/WASM 测试中，作为可选算法与回归参考；当前扩展刷新路径不调用它。
 - 不需要全量数据往返的路径继续由 JS 直接维护 Date 对象和现有 Feed 数据结构。
-- 请求队列对相同 URL 的待执行任务去重；手动优先刷新会把该 URL 的旧排队任务提升到队首。
-- HTTP 404/410/429 作为终止性本轮失败，不再对同一资源继续发起公共代理请求；网络错误、超时和 520/522 等网关错误仍保留现有直连/代理回退路径。
+- 请求队列对相同 URL 的待执行/进行中任务去重并合并完成回调；手动优先刷新会把该 URL 的旧排队任务提升到队首。正常新 Feed 与失败重试使用独立队列，重试排在正常任务之后。
+- HTTP 404/410 作为终止性本轮失败，并在内存中冷却 15 分钟；手动优先刷新可绕过冷却。HTTP 429 不再对公共代理重试，读取 `Retry-After` 并用于下一轮调度；网络错误、超时和 520/522 等网关错误仍保留有限直连/代理回退。每个 Feed 的整条传输链有总预算，但单次尝试仍使用订阅配置的完整超时，不为追求速度缩短慢源等待。
 - 解析基准对每个完全相同的 XML 字符串先预热 20 次，再分别采样 30 次，报告 P50/P90/P95/平均值。JS 与 Rust/WASM 两侧使用同一个 source 字符串。
 
 注意：429 后续重试仍由 Feed 现有失败退避调度控制；本轮不会用公共代理重复打源站。520/522 仍允许回退，不能简单当作订阅永久失效。完整刷新耗时仍需 Edge 实机验证，CI parser benchmark 不代表完整刷新。
