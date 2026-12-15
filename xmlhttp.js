@@ -143,6 +143,7 @@ XMLHttpRequestor.prototype._releaseSlot = function() {
 XMLHttpRequestor.prototype._fail = function(errorMessage) {
     if (this.failed) return;
     this.failed = true;
+    if (this.requestData.context) this.requestData.context.retryAfterMs = this.requestData.retryAfterMs || 0;
     const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
     if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410)) {
         this.manager.failedUntil.set(this.requestData.url, Date.now() + this.manager.permanentFailureCooldownMs);
