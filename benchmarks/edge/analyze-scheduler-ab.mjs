@@ -31,6 +31,7 @@ function summarize(runs) {
   const elapsed = pick(run => Number(run.elapsed_ms));
   const completionP90 = pick(run => Number(run.metrics && run.metrics.feed_completion_p90_ms));
   const queueP90 = pick(run => Number(run.metrics && run.metrics.queue_wait_p90_ms));
+  const retryQueueP90 = pick(run => Number(run.metrics && run.metrics.retry_queue_wait_p90_ms));
   const slowest = pick(run => Number(run.metrics && run.metrics.slowest_feed_completion_ms));
   const failed = runs.reduce((sum, run) => sum + Number(run.metrics && run.metrics.failed_feeds || 0), 0);
   const feedCount = runs.reduce((sum, run) => sum + Number(run.feed_count || 0), 0);
@@ -49,6 +50,11 @@ function summarize(runs) {
       p50: percentile(queueP90, .5),
       p90: percentile(queueP90, .9),
       p95: percentile(queueP90, .95)
+    },
+    retry_queue_wait_p90_ms: {
+      p50: percentile(retryQueueP90, .5),
+      p90: percentile(retryQueueP90, .9),
+      p95: percentile(retryQueueP90, .95)
     },
     slowest_feed_completion_ms: {
       p50: percentile(slowest, .5),
