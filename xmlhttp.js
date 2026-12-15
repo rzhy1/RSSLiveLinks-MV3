@@ -60,19 +60,25 @@ function XMLHttpRequestManager() {
 
 XMLHttpRequestManager.prototype.setMaxRunning = function(maxRunning) {
     this.maxRunning = Math.max(1, parseInt(maxRunning, 10) || 4);
+    // 配置在刷新过程中变化时，立即填满新增的并发槽位，而不是等当前请求逐个完成。
+    this._runNextInQueue();
 };
 
 XMLHttpRequestManager.prototype._requestFinished = function() {
-    this.activeRequests--;
-    if (this.requestQueue.length > 0 || this.retryQueue.length > 0) {
-        this._runNextInQueue();
-    }
+    this.activeRequests = Math.max(0, this.activeRequests - 1);
+    this._runNextInQueue();
 };
 
 XMLHttpRequestManager.prototype._runNextInQueue = function() {
-    if (this.activeRequests < this.maxRunning && (this.requestQueue.length > 0 || this.retryQueue.length > 0)) {
-        const requestData = this.requestQueue.length > 0 ? this.requestQueue.shift() : this.retryQueue.shift();
-        if (requestData) {
+    // 构造 XMLHttpRequestor 时可能同步失败并再次释放槽位。用泵锁避免重入，
+    // 由当前循环继续补位，确保并发上限内的空闲槽位一次性填满。
+    if (this._pumpingQueue) return;
+    this._pumpingQueue = true;
+    try {
+        while (this.activeRequests < this.maxRunning &&
+            (this.requestQueue.length > 0 || this.retryQueue.length > 0)) {
+            const requestData = this.requestQueue.length > 0 ? this.requestQueue.shift() : this.retryQueue.shift();
+            if (!requestData) break;
             this.activeRequests++;
             const now = Date.now();
             if (!requestData.firstStartedAt) {
@@ -94,6 +100,8 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
             }
             new XMLHttpRequestor(this, requestData);
         }
+    } finally {
+        this._pumpingQueue = false;
     }
 };
 
