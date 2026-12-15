@@ -612,3 +612,45 @@ test('weighted manual refresh priorities sort slow feeds ahead of normal queue e
     ]
   );
 });
+
+
+test('benchmark queue wait is split at the active refresh-cycle boundary', () => {
+  let now = 100000;
+  let perfNow = 1000;
+  class FakeDate extends Date {
+    static now() { return now; }
+  }
+  const performance = { now: () => perfNow, memory: null };
+  const window = {
+    performance,
+    localStorage: { getItem: key => key === 'RSSLL_BENCHMARK' ? '1' : null }
+  };
+  const context = loadScript('benchmarks/edge/extension-probe.js', {
+    window,
+    performance,
+    Date: FakeDate
+  });
+  const url = 'https://example.com/prequeued.xml';
+  context.window.RSSLLBench.beginCycle([{ url, name: 'prequeued' }]);
+
+  now = 105000;
+  perfNow = 6000;
+  context.window.RSSLLBench.requestStarted(url, {
+    queue_wait_ms: 35000,
+    queued_at_epoch_ms: 70000,
+    retry_queue_wait_ms: 0,
+    active_requests: 1,
+    normal_queue_depth: 0,
+    retry_queue_depth: 0,
+    retry: false
+  });
+  context.window.RSSLLBench.completeFeed(url);
+  const report = JSON.parse(context.window.RSSLLBench.export())[0];
+  const feed = report.feeds[0];
+
+  assert.equal(report.elapsed_ms, 5000);
+  assert.equal(feed.queue_wait_ms, 5000);
+  assert.equal(feed.queue_wait_total_ms, 35000);
+  assert.equal(feed.preexisting_queue_wait_ms, 30000);
+  assert.ok(feed.queue_wait_ms <= report.elapsed_ms);
+});
