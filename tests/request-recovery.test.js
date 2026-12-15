@@ -92,6 +92,10 @@ test('Feed.loadFeed assigns a new generation to every accepted refresh', () => {
   feed.updating = false;
   feed.loadFeed(45);
   assert.equal(captured[1].requestGeneration, 2);
+
+  feed.updating = false;
+  feed.loadFeed(45, 1234);
+  assert.equal(captured[2].priority, 1234);
 });
 
 test('late response from an older generation cannot mutate Feed state', () => {
@@ -576,4 +580,35 @@ test('historical duration scheduling starts slow feeds first and keeps stable or
   const ordered = context.prioritizeFeedsByHistoricalDuration([fast, unknown, slowA, slowB]);
 
   assert.deepEqual(Array.from(ordered, feed => feed.name), ['slow-a', 'slow-b', 'fast', 'unknown']);
+});
+
+
+test('weighted manual refresh priorities sort slow feeds ahead of normal queue entries', () => {
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {}
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(1);
+  const done = () => {};
+  const fail = (_ctx, error) => assert.fail(error);
+
+  manager.runRequest('https://example.com/blocker.xml', {}, done, fail, 5, false);
+  manager.runRequest('https://example.com/fast.xml', {}, done, fail, 5, false, 100);
+  manager.runRequest('https://example.com/slow.xml', {}, done, fail, 5, false, 900);
+  manager.runRequest('https://example.com/medium.xml', {}, done, fail, 5, false, 400);
+  manager.runRequest('https://example.com/normal.xml', {}, done, fail, 5, false, 0);
+
+  assert.deepEqual(
+    manager.requestQueue.map(item => item.url),
+    [
+      'https://example.com/slow.xml',
+      'https://example.com/medium.xml',
+      'https://example.com/fast.xml',
+      'https://example.com/normal.xml'
+    ]
+  );
 });
