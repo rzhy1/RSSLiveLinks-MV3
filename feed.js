@@ -352,6 +352,7 @@ Feed.prototype.handleUpdate = function(data) {
 	}
 	try {
 		if (data.error) {
+			this._retryAfterMs = Math.max(0, Number(data.retryAfterMs) || 0);
 			this.setError(data.error);
 			// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
 			// 避免代理本身故障时该订阅永久无法恢复
@@ -408,7 +409,8 @@ Feed.prototype.endUpdate = function(changed) {
         var retryDelay = rust && rust.retry_delay_ms_wasm
             ? rust.retry_delay_ms_wasm(this._failCount, normalDelay)
             : Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
-		this.expire = new Date(this.updated.getTime() + retryDelay);
+		this.expire = new Date(this.updated.getTime() + Math.max(retryDelay, this._retryAfterMs || 0));
+		this._retryAfterMs = 0;
 	} else {
 		this._failCount = 0;
 	}
