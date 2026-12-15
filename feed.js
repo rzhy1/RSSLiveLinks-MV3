@@ -315,7 +315,8 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: !!priority };
+	var priorityScore = priority === true ? Number.MAX_SAFE_INTEGER : Math.max(0, Number(priority) || 0);
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: priorityScore };
 
 	localRunRequest("update_feed", request, this);
 }
