@@ -196,3 +196,66 @@ test('request queue coalesces duplicate pending URLs and preserves priority orde
   assert.equal(manager.requestQueue[0].url, 'https://example.com/priority.xml');
   assert.equal(manager.requestQueue.length, 2);
 });
+
+
+test('HTTP 404/410 failures enter a cooldown while manual priority refresh bypasses it', async () => {
+  let requests = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {
+      requests++;
+      queueMicrotask(() => {
+        this.status = 404;
+        this.statusText = 'Not Found';
+        this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  const url = 'https://example.com/retired.xml';
+  const fail = (_ctx, error) => error;
+  await new Promise(resolve => manager.runRequest(url, {}, () => assert.fail(), () => resolve(), 5, false));
+  assert.equal(manager.failedUntil.has(url), true);
+
+  let cooledDown = '';
+  manager.runRequest(url, {}, () => assert.fail(), (_ctx, error) => { cooledDown = error; }, 5, false);
+  assert.match(cooledDown, /cooling down/);
+  assert.equal(requests, 1);
+
+  await new Promise(resolve => manager.runRequest(url, {}, () => assert.fail(), () => resolve(), 5, false, true));
+  assert.equal(requests, 2);
+});
+
+test('HTTP 429 Retry-After is propagated to the feed retry scheduler', async () => {
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    getResponseHeader(name) { return name === 'Retry-After' ? '120' : null; }
+    send() {
+      queueMicrotask(() => {
+        this.status = 429;
+        this.statusText = 'Too Many Requests';
+        this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  const result = await new Promise(resolve => manager.runRequest(
+    'https://example.com/rate-limited.xml',
+    {},
+    () => assert.fail('request should fail'),
+    (ctx, error) => resolve({ ctx, error }),
+    5,
+    false
+  ));
+  assert.match(result.error, /HTTP 429/);
+  assert.ok(result.ctx.retryAfterMs >= 119000);
+  assert.ok(result.ctx.retryAfterMs <= 120000);
+});
