@@ -4,6 +4,7 @@
   var activeCycle = null;
   var requests = new Map();
   var transportStarts = new Map();
+  var transportCycleStarts = new Map();
   var feeds = new Map();
 
   function enabled() {
@@ -47,7 +48,9 @@
 
   function requestStarted(url, stats) {
     if (!enabled()) return;
-    transportStarts.set(url, performance.now());
+    var now = performance.now();
+    transportStarts.set(url, now);
+    if (!transportCycleStarts.has(url)) transportCycleStarts.set(url, now);
     var item = feeds.get(url);
     if (!item) return;
     item.queue_wait_ms = stats && stats.queue_wait_ms || 0;
@@ -77,11 +80,15 @@
 
   function responseReceived(url) {
     if (!enabled()) return;
-    var start = transportStarts.get(url);
+    var attemptStart = transportStarts.get(url);
+    var cycleStart = transportCycleStarts.get(url);
+    var workerStart = requests.get(url);
+    var now = performance.now();
     var item = feeds.get(url);
-    if (item && start !== undefined) {
-      item.phases.transport_wait_ms = +(performance.now() - start).toFixed(2);
-      item.phases.network_wait_ms = item.phases.transport_wait_ms;
+    if (item) {
+      if (attemptStart !== undefined) item.phases.last_attempt_ms = +(now - attemptStart).toFixed(2);
+      if (cycleStart !== undefined) item.phases.transport_chain_ms = +(now - cycleStart).toFixed(2);
+      if (workerStart !== undefined) item.phases.network_wait_ms = +(now - workerStart).toFixed(2);
     }
   }
 
@@ -102,6 +109,7 @@
     }
     requests.delete(url);
     transportStarts.delete(url);
+    transportCycleStarts.delete(url);
   }
 
   function completeFeed(url) {
