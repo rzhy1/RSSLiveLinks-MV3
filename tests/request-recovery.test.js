@@ -654,3 +654,23 @@ test('benchmark queue wait is split at the active refresh-cycle boundary', () =>
   assert.equal(feed.preexisting_queue_wait_ms, 30000);
   assert.ok(feed.queue_wait_ms <= report.elapsed_ms);
 });
+
+
+test('retry queue preserves historical-duration priority with stable FIFO ties', () => {
+  const context = loadScript('xmlhttp.js', {});
+  const manager = new context.XMLHttpRequestManager();
+  const fast = { url: 'fast', priorityScore: 100 };
+  const slowA = { url: 'slow-a', priorityScore: 900 };
+  const medium = { url: 'medium', priorityScore: 400 };
+  const slowB = { url: 'slow-b', priorityScore: 900 };
+
+  manager._enqueueRetryRequest(fast);
+  manager._enqueueRetryRequest(slowA);
+  manager._enqueueRetryRequest(medium);
+  manager._enqueueRetryRequest(slowB);
+
+  assert.deepEqual(
+    Array.from(manager.retryQueue, item => item.url),
+    ['slow-a', 'slow-b', 'medium', 'fast']
+  );
+});
