@@ -408,3 +408,26 @@ test('Feed retry schedule never retries before the server Retry-After deadline',
   assert.ok(feed.expire.getTime() - feed.updated.getTime() >= 120000);
   assert.equal(feed._retryAfterMs, 0);
 });
+
+
+test('a requeued feed is terminated when its original total request budget expires', async () => {
+  let now = 1000000;
+  class TestDate extends Date { static now() { return now; } }
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {}
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR, Date: TestDate });
+  const manager = new context.XMLHttpRequestManager();
+  let failure = '';
+  manager.runRequest('https://example.com/budget.xml', {}, () => assert.fail(), (_ctx, error) => { failure = error; }, 5, false);
+  const pending = manager.inFlight.get('https://example.com/budget.xml');
+  assert.ok(pending.totalBudgetMs >= 15000);
+  pending.startedAt = now - pending.totalBudgetMs;
+  manager.retryQueue.push(pending);
+  manager._requestFinished();
+  assert.match(failure, /total request budget exhausted/);
+  assert.equal(manager.inFlight.size, 0);
+});
