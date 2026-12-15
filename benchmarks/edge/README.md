@@ -109,7 +109,7 @@ localStorage.removeItem("RSSLL_SCHEDULER_MODE");
 2. 先进行至少 2 轮预热，不计入统计；确认所有 Feed 的历史耗时数据已建立。两种策略均使用同一份 Offscreen 持久状态，不能清空 Feed 的历史耗时字段或重新导入配置。
 3. 采用交错顺序降低网络时段偏差：FIFO、LPT、LPT、FIFO 为一个区组；至少完成 5 个区组（每组 10 次有效热刷新）。每轮都刷新完全相同的 Feed 集合，不要在组间编辑订阅或并发设置。
 4. 若出现网络整体异常（本机断网、代理节点切换、浏览器休眠/重启），标记该轮并对两组同时剔除；单个 Feed 自身的 404/429/超时/520/522 不得随意剔除，应保留为真实结果。
-5. 每轮使用 `copy(RSSLLBench.export())` 导出。分别保存 FIFO 与 LPT 的 JSON 数组；记录 Edge 任务管理器扩展进程内存，但不要把 JS Heap 当成进程内存。
+5. 预热完成后先执行 `RSSLLBench.clear()` 清空预热数据。按 FIFO、LPT、LPT、FIFO 的顺序完成 5 个区组（每组各 10 轮），中间只修改模式、不 reload。全部结束后执行 `copy(RSSLLBench.export())` 导出一个混合 JSON；同时记录 Edge 任务管理器扩展进程内存，但不要把 JS Heap 当成进程内存。
 6. 对照整轮耗时 P50/P90/P95、Feed 完成时间 P50/P90/P95、队列等待 P50/P90/P95、最慢 Feed 完成时间、失败 Feed 数、重试/代理尝试数。尤其观察 P90 与最大值，不只看平均值。
 
 ### 判定标准
@@ -124,10 +124,12 @@ localStorage.removeItem("RSSLL_SCHEDULER_MODE");
 
 ### 结果自动汇总
 
-将 FIFO 和 LPT 的探针导出分别保存为 `fifo.json`、`lpt.json`，在仓库根目录执行：
+将整个交错实验的探针导出保存为 `scheduler-ab.json`，在仓库根目录执行：
 
 ```bash
-node benchmarks/edge/analyze-scheduler-ab.mjs fifo.json lpt.json
+node benchmarks/edge/analyze-scheduler-ab.mjs scheduler-ab.json
 ```
+
+脚本也兼容两个独立文件：`node benchmarks/edge/analyze-scheduler-ab.mjs fifo.json lpt.json`。
 
 脚本会校验每轮记录的 `scheduler_mode`，输出两组刷新耗时、Feed 完成 P90、队列等待 P90、慢源最大完成时间、失败率、重试数，以及按轮次配对的改善百分比。正数代表 LPT 更快。若两组有效轮数不同，配对比较只使用相同序号的轮次；最终判断仍应优先看交错区组的中位改善，并检查失败率和慢源尾部是否恶化。
