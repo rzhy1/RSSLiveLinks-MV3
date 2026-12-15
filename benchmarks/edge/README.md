@@ -121,3 +121,13 @@ localStorage.removeItem("RSSLL_SCHEDULER_MODE"); location.reload();
 - 当前探针会记录每个 Feed 的首次取得槽位时间、完成时间、队列等待和服务阶段时间，并在每轮输出 P50/P90/P95。队列等待是单 Feed 指标，不得把所有 Feed 的等待时间求和当作整轮耗时。
 
 本实验是同一真实网络下的策略对照，不是 GitHub CI 能代替的模拟测试。自动化测试只验证策略切换不改变队列保障；真实收益必须以 Windows Edge 导出的多轮数据为准。
+
+### 结果自动汇总
+
+将 FIFO 和 LPT 的探针导出分别保存为 `fifo.json`、`lpt.json`，在仓库根目录执行：
+
+```bash
+node benchmarks/edge/analyze-scheduler-ab.mjs fifo.json lpt.json
+```
+
+脚本会校验每轮记录的 `scheduler_mode`，输出两组刷新耗时、Feed 完成 P90、队列等待 P90、慢源最大完成时间、失败率、重试数，以及按轮次配对的改善百分比。正数代表 LPT 更快。若两组有效轮数不同，配对比较只使用相同序号的轮次；最终判断仍应优先看交错区组的中位改善，并检查失败率和慢源尾部是否恶化。
