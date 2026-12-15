@@ -72,3 +72,52 @@
 Validation note: benchmark and retry-path regression tests are part of this candidate's CI checks.
 
 Validation rerun requested after correcting test assertion.
+
+
+## 真实网络队列调度 A/B（FIFO vs 历史耗时优先 LPT）
+
+本实验在同一候选扩展、同一 Edge 配置文件内切换调度策略，避免 JS/Rust 版本、扩展构建或浏览器配置差异混入结果。实验开关只作用于“刷新全部/刷新分组”的批量排队顺序：
+
+- `fifo`：按当前订阅列表原始顺序入队，作为 FIFO 基线。
+- `lpt`：按历史请求耗时从长到短稳定排序，并使用历史耗时作为队列优先级。
+- 单个 Feed 手动刷新仍保持最高优先级；相同 URL 合并、正常队列优先于重试队列的规则不变。
+- 两组共用完全相同的请求实现、超时、总预算、重试次数、Retry-After、404/410 冷却、520/522 回退、代理列表和最大并发数。A/B 开关不会修改这些参数。
+
+### 切换策略
+
+在 Offscreen DevTools Console 中执行以下一条命令并刷新 Offscreen 页面：
+
+```js
+localStorage.setItem("RSSLL_SCHEDULER_MODE", "fifo"); location.reload();
+```
+
+或切换到历史耗时优先：
+
+```js
+localStorage.setItem("RSSLL_SCHEDULER_MODE", "lpt"); location.reload();
+```
+
+确认探针开启后，每轮导出 JSON 顶层会有 `scheduler_mode`，必须分别显示 `fifo` 和 `lpt`。未设置或非法值默认使用 `lpt`。完成测试后可恢复现有默认行为：
+
+```js
+localStorage.removeItem("RSSLL_SCHEDULER_MODE"); location.reload();
+```
+
+### 实验步骤
+
+1. 固定同一份 99 Feed 订阅配置、Edge 版本、Windows 电源模式、代理出口、代理开关、网络超时、最大并发数；关闭其他会大量占用网络的任务。
+2. 先进行至少 2 轮预热，不计入统计；确认所有 Feed 的历史耗时数据已建立。两种策略均使用同一份 Offscreen 持久状态，不能清空 Feed 的历史耗时字段或重新导入配置。
+3. 采用交错顺序降低网络时段偏差：FIFO、LPT、LPT、FIFO 为一个区组；至少完成 5 个区组（每组 10 次有效热刷新）。每轮都刷新完全相同的 Feed 集合，不要在组间编辑订阅或并发设置。
+4. 若出现网络整体异常（本机断网、代理节点切换、浏览器休眠/重启），标记该轮并对两组同时剔除；单个 Feed 自身的 404/429/超时/520/522 不得随意剔除，应保留为真实结果。
+5. 每轮使用 `copy(RSSLLBench.export())` 导出。分别保存 FIFO 与 LPT 的 JSON 数组；记录 Edge 任务管理器扩展进程内存，但不要把 JS Heap 当成进程内存。
+6. 对照整轮耗时 P50/P90/P95、Feed 完成时间 P50/P90/P95、队列等待 P50/P90/P95、最慢 Feed 完成时间、失败 Feed 数、重试/代理尝试数。尤其观察 P90 与最大值，不只看平均值。
+
+### 判定标准
+
+- 主要目标：LPT 相对 FIFO 的整轮刷新 P90 和 Feed 完成时间 P90 均下降；慢源完成时间/最慢 Feed 不恶化。
+- 次要目标：队列等待 P90 下降，且失败率、Feed 成功数、代理回退保障没有退化。
+- 必须确认两组的并发峰值相同，超时与回退配置相同；任何通过缩短单次超时、总预算、减少重试或提前放弃慢源得到的时间改善均判为无效。
+- 若只改善队列等待但整轮 P90 不变，说明网络服务时间仍是主瓶颈；若普通 Feed 的完成时间下降但慢源尾部变差，则不能判为通过。
+- 当前探针会记录每个 Feed 的首次取得槽位时间、完成时间、队列等待和服务阶段时间，并在每轮输出 P50/P90/P95。队列等待是单 Feed 指标，不得把所有 Feed 的等待时间求和当作整轮耗时。
+
+本实验是同一真实网络下的策略对照，不是 GitHub CI 能代替的模拟测试。自动化测试只验证策略切换不改变队列保障；真实收益必须以 Windows Edge 导出的多轮数据为准。
