@@ -41,10 +41,19 @@ function allowedProxyCount() {
     return count;
 }
 
+function parseRetryAfter(value) {
+    if (!value) return 0;
+    var seconds = Number(value);
+    var target = Number.isFinite(seconds) ? Date.now() + Math.max(0, seconds) * 1000 : Date.parse(value);
+    return Number.isFinite(target) ? Math.max(0, target - Date.now()) : 0;
+}
+
 function XMLHttpRequestManager() {
     this.requestQueue = [];
     this.activeRequests = 0;
     this.maxRunning = 4;
+    this.failedUntil = new Map();
+    this.permanentFailureCooldownMs = 15 * 60 * 1000;
 }
 
 XMLHttpRequestManager.prototype.setMaxRunning = function(maxRunning) {
@@ -69,6 +78,12 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
 };
 
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
+    const cooldownUntil = this.failedUntil.get(url) || 0;
+    if (cooldownUntil > Date.now() && !priority) {
+        failFunc(context, 'Feed is cooling down after HTTP 404/410; retry available in ' + Math.ceil((cooldownUntil - Date.now()) / 1000) + ' seconds');
+        return;
+    }
+    if (priority) this.failedUntil.delete(url);
     const proxied = !!preferProxy;
     const firstProxy = proxied ? nextAllowedProxyIndex(0) : -1;
     const proxyCount = allowedProxyCount();
@@ -83,6 +98,9 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         directTried: !(proxied && firstProxy >= 0),
         retryCount: 0,                // 已重试次数
         attemptHistory: [],
+        startedAt: 0,
+        totalBudgetMs: Math.max(1, parseInt(timeout, 10) || 45) * 1000 * (Math.max(1, (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)) + 1),
+        retryAfterMs: 0,
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
@@ -125,6 +143,10 @@ XMLHttpRequestor.prototype._releaseSlot = function() {
 XMLHttpRequestor.prototype._fail = function(errorMessage) {
     if (this.failed) return;
     this.failed = true;
+    const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
+    if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410)) {
+        this.manager.failedUntil.set(this.requestData.url, Date.now() + this.manager.permanentFailureCooldownMs);
+    }
     this.isRetrying = true;
     const history = (this.requestData.attemptHistory || []).map((item, index) =>
         `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
@@ -140,6 +162,12 @@ XMLHttpRequestor.prototype._run = function() {
     // 大量请求排队时，队列等待不应被误判为“请求卡死”。
     if (context && context.testing && context.testing.feed) {
         context.testing.feed._loadStartedAt = Date.now();
+    }
+
+    if (!this.requestData.startedAt) this.requestData.startedAt = Date.now();
+    if (Date.now() - this.requestData.startedAt >= this.requestData.totalBudgetMs) {
+        this._fail('Feed total request budget exhausted after ' + Math.round(this.requestData.totalBudgetMs / 1000) + ' seconds');
+        return;
     }
 
     // 直连优先用 fetch：从扩展页发出的 XHR 会把目标站点的 Cookie 一并带上
@@ -214,12 +242,15 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
                 if (!res.ok) {
                     const err = new Error('HTTP ' + res.status);
                     err.httpStatus = res.status;
+                    if (res.status === 429 && res.headers) err.retryAfter = res.headers.get('Retry-After');
                     throw err;
                 }
                 return res.text();
             })
             .then(text => finish(null, text))
             .catch(err => {
+                this._lastRetryAfter = err && err.retryAfter;
+                if (this._lastRetryAfter) this.requestData.retryAfterMs = parseRetryAfter(this._lastRetryAfter);
                 const msg = (err && err.name === 'AbortError')
                     ? `Timed out after ${Math.round(limitMs / 1000)} seconds`
                     : (err && err.httpStatus ? `HTTP ${err.httpStatus}` : 'Network request failed: ' + (err && err.message ? err.message : err));
@@ -256,11 +287,14 @@ XMLHttpRequestor.prototype._runXhr = function() {
         // 标签页或 fetch 中却正常。订阅源自身带 ETag/Cache-Control，浏览器会正常校验。
         
         const recordAttempt = (reason) => {
+            const retryAfter = xhr.status === 429 && xhr.getResponseHeader ? xhr.getResponseHeader('Retry-After') : null;
+            if (retryAfter) this.requestData.retryAfterMs = parseRetryAfter(retryAfter);
             this.requestData.attemptHistory.push({
-                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : "direct",
+                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : 'direct',
                 status: xhr.status || 0,
                 durationMs: Date.now() - attemptStartedAt,
-                reason
+                reason,
+                retryAfter: retryAfter || undefined
             });
         };
         xhr.onload = () => {
