@@ -8,8 +8,7 @@ if errorlevel 1 (
   cargo install wasm-bindgen-cli --version 0.2.129 --locked
   if errorlevel 1 exit /b 1
 ) else (
-  for /f "tokens=2" %%V in ('wasm-bindgen --version') do set WASM_BINDGEN_VERSION=%%V
-  if not "%WASM_BINDGEN_VERSION%"=="0.2.129" (
+  for /f "tokens=2" %%V in ('wasm-bindgen --version') do if not "%%V"=="0.2.129" (
     cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
     if errorlevel 1 exit /b 1
   )

@@ -14,6 +14,7 @@ on:
       - "background.html"
       - "manifest.json"
       - "build-rust-wasm.cmd"
+      - "rust-toolchain.toml"
       - "tests/**"
   pull_request:
     branches: [main]
@@ -28,6 +29,7 @@ on:
       - "background.html"
       - "manifest.json"
       - "build-rust-wasm.cmd"
+      - "rust-toolchain.toml"
       - "tests/**"
 
 permissions:
@@ -39,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain and WASM target
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: wasm32-unknown-unknown
       - name: Cache Cargo dependencies
@@ -49,6 +51,13 @@ jobs:
       - name: Generate Cargo lockfile
         working-directory: rust
         run: cargo generate-lockfile
+      - name: Upload generated Cargo lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssll-cargo-lockfile
+          path: rust/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Run native Rust tests
         working-directory: rust
         run: cargo test --locked --workspace
@@ -71,7 +80,8 @@ jobs:
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
       - name: Run compiled WASM parity tests
-        run: node --test tests/wasm-core.test.js
+        run: |
+          node --test tests/wasm-core.test.js
           node --test tests/feed-core-baseline.test.js
       - name: Validate generated and extension JavaScript
         run: |
@@ -138,13 +148,6 @@ jobs:
           test -f package/wasm/rssll_wasm_bg.wasm
           (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)
           unzip -t rss-live-links-mv3-rust-wasm.zip
-      - name: Upload generated Cargo lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: rssll-cargo-lockfile
-          path: rust/Cargo.lock
-          if-no-files-found: error
-          retention-days: 7
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
         with:
