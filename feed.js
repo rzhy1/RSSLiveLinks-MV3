@@ -35,23 +35,13 @@ var feedDelayTime = 0;
 // A/B 实验只切换队列顺序：fifo 为原始 FIFO 基线，lpt 为历史耗时优先。
 // 每次批量刷新时实时读取 Offscreen localStorage；切换时不要 reload，以保留内存中的耗时历史。
 // 默认保持现有 LPT 行为。
-function getFeedSchedulerMode() {
-	try {
-		return window.localStorage.getItem("RSSLL_SCHEDULER_MODE") === "fifo" ? "fifo" : "lpt";
-	} catch (_) {
-		return "lpt";
-	}
-}
-
+// 历史耗时优先调度：先启动预计耗时较长的订阅，减少慢源集中在整轮刷新末尾。
+// 稳定排序保留相同耗时订阅的原始顺序；首次刷新无历史样本时保持原顺序。
 function getFeedPriorityScore(feed) {
-	return getFeedSchedulerMode() === "fifo"
-		? 0
-		: Math.max(1, Number(feed && feed._avgRequestDurationMs) || 0);
+	return Math.max(1, Number(feed && feed._avgRequestDurationMs) || 0);
 }
 
-// 首轮没有历史数据时保持原顺序；稳定排序保证同耗时订阅不乱序。
 function prioritizeFeedsByHistoricalDuration(feeds) {
-	if (getFeedSchedulerMode() === "fifo") return feeds.slice();
 	return feeds.map(function(feed, index) {
 		return {feed: feed, index: index, duration: Math.max(0, Number(feed._avgRequestDurationMs) || 0)};
 	}).sort(function(a, b) {
