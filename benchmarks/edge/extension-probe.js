@@ -28,6 +28,7 @@
       expected: items.length,
       completed: 0,
       memory_before: memory(),
+      memory_during: [],
       feeds: []
     };
     feeds.clear();
@@ -76,6 +77,12 @@
       item.completed = true;
       activeCycle.completed++;
       activeCycle.feeds.push(item);
+      var progress = activeCycle.completed / activeCycle.expected;
+      [0.25, 0.5, 0.75].forEach(function (threshold) {
+        if (progress >= threshold && !activeCycle.memory_during.some(function (sample) { return sample.threshold === threshold; })) {
+          activeCycle.memory_during.push({ threshold: threshold, completed_feeds: activeCycle.completed, heap: memory() });
+        }
+      });
     }
     if (activeCycle.completed >= activeCycle.expected) {
       var report = {
@@ -83,6 +90,7 @@
         feed_count: activeCycle.expected,
         elapsed_ms: +(performance.now() - activeCycle.start_ms).toFixed(2),
         memory_before: activeCycle.memory_before,
+        memory_during: activeCycle.memory_during,
         memory_after: memory(),
         feeds: activeCycle.feeds
       };
