@@ -48,16 +48,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Generate Cargo lockfile
-        working-directory: rust
-        run: cargo generate-lockfile
-      - name: Upload generated Cargo lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: rssll-cargo-lockfile
-          path: rust/Cargo.lock
-          if-no-files-found: error
-          retention-days: 7
       - name: Run native Rust tests
         working-directory: rust
         run: cargo test --locked --workspace
