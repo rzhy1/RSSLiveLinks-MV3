@@ -575,5 +575,5 @@ test('historical duration scheduling starts slow feeds first and keeps stable or
 
   const ordered = context.prioritizeFeedsByHistoricalDuration([fast, unknown, slowA, slowB]);
 
-  assert.deepEqual(ordered.map(feed => feed.name), ['slow-a', 'slow-b', 'fast', 'unknown']);
+  assert.deepEqual(Array.from(ordered, feed => feed.name), ['slow-a', 'slow-b', 'fast', 'unknown']);
 });
