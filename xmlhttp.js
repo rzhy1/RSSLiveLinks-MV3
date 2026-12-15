@@ -105,40 +105,59 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
     }
 };
 
+XMLHttpRequestManager.prototype._enqueueRequest = function(requestData) {
+    const score = Math.max(0, Number(requestData.priorityScore) || 0);
+    if (score > 0) {
+        // 高分优先；同分保持先到先服务，普通请求排在优先队列之后。
+        const index = this.requestQueue.findIndex(function(item) {
+            return (Number(item.priorityScore) || 0) < score;
+        });
+        if (index < 0) this.requestQueue.push(requestData);
+        else this.requestQueue.splice(index, 0, requestData);
+    } else {
+        this.requestQueue.push(requestData);
+    }
+};
+
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
+    const priorityScore = priority === true
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, Number(priority) || 0);
     const existing = this.inFlight.get(url);
     if (existing) {
         existing.subscribers.push({ context: context, doneFunc: doneFunc, failFunc: failFunc });
-        if (priority) {
+        if (priorityScore > 0) {
+            existing.priorityScore = Math.max(Number(existing.priorityScore) || 0, priorityScore);
             let queued = this.requestQueue.findIndex(item => item.url === url);
             if (queued >= 0) this.requestQueue.splice(queued, 1);
             else {
                 queued = this.retryQueue.findIndex(item => item.url === url);
                 if (queued >= 0) this.retryQueue.splice(queued, 1);
             }
-            if (queued >= 0) this.requestQueue.unshift(existing);
+            if (queued >= 0) this._enqueueRequest(existing);
         }
         return;
     }
     const cooldownUntil = this.failedUntil.get(url) || 0;
-    if (cooldownUntil > Date.now() && !priority) {
+    if (cooldownUntil > Date.now() && priorityScore <= 0) {
         failFunc(context, 'Feed is cooling down after HTTP 404/410; retry available in ' + Math.ceil((cooldownUntil - Date.now()) / 1000) + ' seconds');
         return;
     }
-    if (priority) this.failedUntil.delete(url);
+    if (priorityScore > 0) this.failedUntil.delete(url);
     const proxied = !!preferProxy;
     const firstProxy = proxied ? nextAllowedProxyIndex(0) : -1;
     const proxyCount = allowedProxyCount();
-    const requestData = { 
-        url, 
-        context, 
-        doneFunc, 
-        failFunc, 
-        timeout, 
+    const requestData = {
+        url,
+        context,
+        doneFunc,
+        failFunc,
+        timeout,
+        priorityScore,
         isProxied: proxied && firstProxy >= 0,
-        proxyIndex: firstProxy,       // -1 表示未使用代理
+        proxyIndex: firstProxy,
         directTried: !(proxied && firstProxy >= 0),
-        retryCount: 0,                // 已重试次数
+        retryCount: 0,
         attemptHistory: [],
         startedAt: 0,
         totalBudgetMs: Math.max(1, parseInt(timeout, 10) || 45) * 1000 * (Math.max(1, (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)) + 1),
@@ -150,7 +169,6 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         queueWaitMs: 0,
         retryQueueWaitMs: 0,
         requeuedAt: 0,
-        // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
     this.inFlight.set(url, requestData);
@@ -161,22 +179,9 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
             retry_queue_depth: this.retryQueue.length
         });
     }
-    // 同一订阅只允许一个待执行任务。手动刷新可将旧的排队任务提升到队首；
-    // 普通自动调度遇到重复 URL 则直接合并，避免队列堆积和过期请求抢占并发槽。
-    const queuedIndex = this.requestQueue.findIndex(function(item) { return item.url === url; });
-    if (queuedIndex >= 0) {
-        if (priority) {
-            this.requestQueue.splice(queuedIndex, 1);
-            this.requestQueue.unshift(requestData);
-        }
-    } else if (priority) {
-        this.requestQueue.unshift(requestData);
-    } else {
-        this.requestQueue.push(requestData);
-    }
+    this._enqueueRequest(requestData);
     this._runNextInQueue();
 };
-
 
 function XMLHttpRequestor(manager, requestData) {
     this.manager = manager;
