@@ -419,6 +419,6 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     }
 
     // 排队顺序：先入队再归还槽位，避免重试被插到正在等待的订阅源之前反复抢占队首
-    this.manager.requestQueue.push(this.requestData);
+    this.manager.retryQueue.push(this.requestData);
     this._releaseSlot();
 };
