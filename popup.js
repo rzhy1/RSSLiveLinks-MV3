@@ -474,7 +474,10 @@ function setFeedTitleClass(feedLink, feed, setGroupTitle) {
 		feedTitleClass = "feedTitle " + feedTitleClass;
 		if (feedLink.className != feedTitleClass)
 			feedLink.className = feedTitleClass;
-		feedLink.iconBox.title = getFeedToolTip(feed);
+		var feedTooltip = getFeedToolTip(feed);
+		feedLink.title = feedTooltip;
+		if (feedLink.firstChild) feedLink.firstChild.title = feedTooltip;
+		feedLink.iconBox.title = feedTooltip;
 		// 后台异步识别到图标后要就地替换，否则已创建的订阅行会一直显示默认图标
 		var iconImg = feedLink.iconBox.firstChild;
 		if (iconImg && iconImg.tagName === "IMG" && feed.imageSrc && iconImg.getAttribute("src") !== feed.imageSrc) {
@@ -508,6 +511,7 @@ function setGroupTitleClass(group) {
 			if (feed.error) {
 				groupTitleClass = "errorFeedTitle";
 				checkUnseen = false;
+				checkUnread = false;
 			} else if (checkUnseen && feed.hasUnseen()) {
 				groupTitleClass = "unseenFeedTitle";
 				checkUnread = false;
@@ -520,7 +524,10 @@ function setGroupTitleClass(group) {
 			(unseenCount == 0 ? "" : (" (" + unseenCount +")"));
 		if (groupLink.className != groupTitleClass)
 			groupLink.className = groupTitleClass;
-		groupLink.iconBox.title = getGroupToolTip(group);
+		var groupTooltip = getGroupToolTip(group);
+		groupLink.title = groupTooltip;
+		if (groupLink.firstChild) groupLink.firstChild.title = groupTooltip;
+		groupLink.iconBox.title = groupTooltip;
 	}
 }
 
