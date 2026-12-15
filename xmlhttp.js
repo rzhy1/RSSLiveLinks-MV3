@@ -74,6 +74,24 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
         const requestData = this.requestQueue.length > 0 ? this.requestQueue.shift() : this.retryQueue.shift();
         if (requestData) {
             this.activeRequests++;
+            const now = Date.now();
+            if (!requestData.firstStartedAt) {
+                requestData.firstStartedAt = now;
+                requestData.queueWaitMs = Math.max(0, now - (requestData.queuedAt || now));
+            } else {
+                requestData.retryQueueWaitMs = (requestData.retryQueueWaitMs || 0) +
+                    Math.max(0, now - (requestData.requeuedAt || now));
+            }
+            if (typeof window !== 'undefined' && window.RSSLLBench) {
+                window.RSSLLBench.requestStarted(requestData.url, {
+                    queue_wait_ms: requestData.queueWaitMs || 0,
+                    retry_queue_wait_ms: requestData.retryQueueWaitMs || 0,
+                    active_requests: this.activeRequests,
+                    normal_queue_depth: this.requestQueue.length,
+                    retry_queue_depth: this.retryQueue.length,
+                    retry: !!requestData.isRetrying
+                });
+            }
             new XMLHttpRequestor(this, requestData);
         }
     }
@@ -119,10 +137,22 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         retryAfterMs: 0,
         subscribers: [],
         completed: false,
+        queuedAt: Date.now(),
+        firstStartedAt: 0,
+        queueWaitMs: 0,
+        retryQueueWaitMs: 0,
+        requeuedAt: 0,
         // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
     this.inFlight.set(url, requestData);
+    if (typeof window !== 'undefined' && window.RSSLLBench) {
+        window.RSSLLBench.requestQueued(url, {
+            active_requests: this.activeRequests,
+            normal_queue_depth: this.requestQueue.length,
+            retry_queue_depth: this.retryQueue.length
+        });
+    }
     // 同一订阅只允许一个待执行任务。手动刷新可将旧的排队任务提升到队首；
     // 普通自动调度遇到重复 URL 则直接合并，避免队列堆积和过期请求抢占并发槽。
     const queuedIndex = this.requestQueue.findIndex(function(item) { return item.url === url; });
@@ -383,7 +413,9 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.isProxied = false;
         this.requestData.proxyIndex = -1;
         this.requestData.directTried = true;
-        this.manager.retryQueue.push(this.requestData);
+        this.requestData.requeuedAt = Date.now();
+        this.requestData.requeuedAt = Date.now();
+    this.manager.retryQueue.push(this.requestData);
         this._releaseSlot();
         return;
     }
