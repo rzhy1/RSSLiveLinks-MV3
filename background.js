@@ -1021,9 +1021,6 @@ function handleBridgeCall(request, sendResponse) {
 				feed._loadStartedAt = 0;
 			});
 			return false;
-		case 'beginBenchCycle':
-			if (window.RSSLLBench) window.RSSLLBench.beginCycle(args[0] || []);
-			return false;
 		case 'restartFeed':
 			withFeed(args[0], function(feed) {
 				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
@@ -1345,11 +1342,7 @@ function changeMaxConcurrentRequests(num) {
 
 function cleanLocalStorage() {
 	try {
-		// Keep the opt-in benchmark switch across the startup storage rebuild.
-		// loadSavedState() calls this on every Offscreen document startup.
-		var benchmarkEnabled = localStorage.getItem("RSSLL_BENCHMARK") === "1";
 		localStorage.clear();
-		if (benchmarkEnabled) localStorage.setItem("RSSLL_BENCHMARK", "1");
 		saveAllLocalStorage();
 	} catch(e) { console.error("Local storage clean failed: " + e); }
 }
@@ -1795,7 +1788,6 @@ function feedUpdateCallback(feed, isUpdated) {
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: !!isUpdated}), isUpdated: !!isUpdated});
 	// 图标缺失时异步识别（订阅自带 -> 主页 HTML -> Manifest -> /favicon.ico）
 	ensureFeedIcon(feed);
-	if (window.RSSLLBench) window.RSSLLBench.completeFeed(feed.url);
 }
 
 function feedUnseenStateCallback(feed) {
@@ -1945,11 +1937,6 @@ function updateFeeds() {
 	var dueFeeds = prioritizeFeedsByHistoricalDuration(feeds.filter(function(feed) {
 		return !feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime());
 	}));
-	if (window.RSSLLBench) {
-		window.RSSLLBench.beginCycle(dueFeeds.map(function(feed) {
-			return {url: feed.url, name: feed.name};
-		}));
-	}
 	for (var i = 0; i < dueFeeds.length; ++i) {
 		var feed = dueFeeds[i];
 		console.warn("Fetching feed \"" + feed.name + "\"");
