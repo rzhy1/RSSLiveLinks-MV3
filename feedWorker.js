@@ -62,6 +62,7 @@ function endUpdate (data, changed) {
 	response.changed = changed;
 	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
 	response.usedProxy = !!data.usedProxy;
+	response.retryAfterMs = data.retryAfterMs || 0;
 	response.requestGeneration = data.requestGeneration;
 	if (data.testing) {
 		var feed = data.testing.feed;
