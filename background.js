@@ -1929,9 +1929,9 @@ function autoUpdateFeeds() {
 function updateFeeds() {
 	var feeds = feedInfo.feeds;
 	var now = new Date();
-	var dueFeeds = feeds.filter(function(feed) {
+	var dueFeeds = prioritizeFeedsByHistoricalDuration(feeds.filter(function(feed) {
 		return !feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime());
-	});
+	}));
 	if (window.RSSLLBench) {
 		window.RSSLLBench.beginCycle(dueFeeds.map(function(feed) {
 			return {url: feed.url, name: feed.name};
