@@ -253,3 +253,21 @@ test('Feed item retention avoids serializing the full map through WASM when no t
   assert.doesNotThrow(() => feed._trimStoredItems());
   assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c']);
 });
+
+
+test('Feed retention keeps only the configured two-page window and matching item map', () => {
+  const core = loadFeedModel();
+  const feed = Object.create(core.Feed.prototype);
+  const guids = ['a', 'b', 'c', 'd', 'e'];
+  const itemsByGuid = Object.fromEntries(guids.map(guid => [guid, { guid, body: 'x'.repeat(128) }]));
+  feed.maxItems = 2;
+  feed.itemsSize = guids.length;
+  feed.data = { itemGuids: guids.slice(), itemsByGuid };
+
+  feed._trimStoredItems();
+
+  assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(Object.keys(feed.data.itemsByGuid).sort(), ['a', 'b', 'c', 'd']);
+  assert.equal(feed.itemsSize, 4);
+  assert.equal(itemsByGuid.e.guid, 'e');
+});
