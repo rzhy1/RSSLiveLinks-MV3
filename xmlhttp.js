@@ -122,6 +122,21 @@ XMLHttpRequestManager.prototype._enqueueRequest = function(requestData) {
     }
 };
 
+// 重试仍保持原批次的历史耗时优先级；同分稳定 FIFO。
+// 重试队列与正常队列分离，正常请求仍始终先于重试请求执行。
+XMLHttpRequestManager.prototype._enqueueRetryRequest = function(requestData) {
+    const score = Math.max(0, Number(requestData.priorityScore) || 0);
+    if (score > 0) {
+        const index = this.retryQueue.findIndex(function(item) {
+            return (Number(item.priorityScore) || 0) < score;
+        });
+        if (index < 0) this.retryQueue.push(requestData);
+        else this.retryQueue.splice(index, 0, requestData);
+    } else {
+        this.retryQueue.push(requestData);
+    }
+};
+
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
     const priorityScore = priority === true
         ? Number.MAX_SAFE_INTEGER
@@ -451,7 +466,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.directTried = true;
         this.requestData.isRetrying = true;
         this.requestData.requeuedAt = Date.now();
-        this.manager.retryQueue.push(this.requestData);
+        this.manager._enqueueRetryRequest(this.requestData);
         this._releaseSlot();
         return;
     }
@@ -489,6 +504,6 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     // 排队顺序：先入队再归还槽位；正常任务队列优先于重试队列。
     this.requestData.isRetrying = true;
     this.requestData.requeuedAt = Date.now();
-    this.manager.retryQueue.push(this.requestData);
+    this.manager._enqueueRetryRequest(this.requestData);
     this._releaseSlot();
 };
