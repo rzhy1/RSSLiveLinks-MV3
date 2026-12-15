@@ -53,6 +53,7 @@ fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParse
     if let Some(values) = items_value {
         for value in values {
             let title = json_string(value.get("title")).filter(|value| !value.is_empty()).unwrap_or_else(|| "Untitled".into());
+            let title = trim11(&title);
             let url = json_string(value.get("url")).filter(|value| !value.is_empty())
                 .or_else(|| json_string(value.get("external_url")).filter(|value| !value.is_empty()));
             let description = json_string(value.get("content_html")).filter(|value| !value.is_empty())
@@ -65,7 +66,7 @@ fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParse
                 .unwrap_or_else(|| format!("gen:no-id|{title}"));
             items.push(FeedItem {
                 guid,
-                title: Some(trim11(&title)),
+                title: Some(title.clone()),
                 url,
                 description: truncate_description(&description),
                 pub_date: json_string(value.get("date_published")),
@@ -141,7 +142,7 @@ fn parse_xml_feed(
         }
     }
     let ttl = direct_child(feed_root, &["ttl"])
-        .and_then(|node| text_content(node).trim().parse::<u32>().ok())
+        .and_then(|node| parse_js_parse_int(&text_content(node)))
         .unwrap_or(0);
 
     let mut items = Vec::new();
@@ -154,11 +155,9 @@ fn parse_xml_feed(
             .map(text_content)
             .unwrap_or_default();
         let title = match direct_child(node, &["title"]).map(text_content) {
-            Some(value) if !value.is_empty() => {
-                let value = trim11(&value);
-                if value.is_empty() { None } else { Some(value) }
-            }
-            _ => Some("Unknown title".to_owned()),
+            Some(value) if value.is_empty() => Some("Unknown title".to_owned()),
+            Some(value) => { let value = trim11(&value); if value.is_empty() { None } else { Some(value) } }
+            None => Some("Unknown title".to_owned()),
         };
         let url = best_link(node)
             .map(|link| {
@@ -181,7 +180,7 @@ fn parse_xml_feed(
             .map(|value| trim11(&value))
             .filter(|value| !value.is_empty())
             .or_else(|| url.clone())
-            .unwrap_or_else(|| format!("gen:title|{}", title.as_deref().unwrap_or("Unknown title")));
+            .unwrap_or_else(|| format!("gen:title|{}", title.as_deref().unwrap_or("undefined")));
         items.push(FeedItem {
             guid,
             title,
@@ -203,6 +202,17 @@ fn parse_xml_feed(
         },
         items,
     })
+}
+
+fn parse_js_parse_int(value: &str) -> Option<u32> {
+    let value = value.trim_start();
+    let bytes = value.as_bytes();
+    let mut end = usize::from(bytes.first().is_some_and(|b| *b == b'+' || *b == b'-'));
+    let start = end;
+    while bytes.get(end).is_some_and(u8::is_ascii_digit) { end += 1; }
+    if end == start { return None; }
+    let parsed = value[..end].parse::<i64>().ok()?;
+    Some(parsed.clamp(0, i64::from(u32::MAX)) as u32)
 }
 
 fn direct_child<'a, 'input>(
@@ -366,6 +376,20 @@ mod tests {
         assert_eq!(parsed.items[0].title.as_deref(), Some("Unknown title"));
         assert_eq!(parsed.items[1].title, None);
         assert_eq!(parsed.items[2].title.as_deref(), Some("Unknown title"));
+    }
+
+    #[test]
+    fn parser_preserves_legacy_blank_title_guids_and_ttl() {
+        let xml = "<rss><channel><ttl>60.0</ttl><item><title> </title></item></channel></rss>";
+        let parsed = parse_feed(xml, "https://example.com/feed.xml", None).unwrap();
+        assert_eq!(parsed.metadata.ttl, 60);
+        assert_eq!(parsed.items[0].title, None);
+        assert_eq!(parsed.items[0].guid, "gen:title|undefined");
+        let missing = parse_feed("<rss><channel><item></item></channel></rss>", "https://example.com/feed.xml", None).unwrap();
+        assert_eq!(missing.items[0].guid, "gen:title|Unknown title");
+        let json = parse_feed(r#"{"items":[{"title":" ","id":"","url":""}]}"#, "https://example.com/feed.json", None).unwrap();
+        assert_eq!(json.items[0].title.as_deref(), Some(""));
+        assert_eq!(json.items[0].guid, "gen:no-id|");
     }
 
     #[test]

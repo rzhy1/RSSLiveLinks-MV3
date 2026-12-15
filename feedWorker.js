@@ -106,6 +106,15 @@ function handleResponseWithRust(data, txt, rust) {
             handleResponseLegacy(data, null, txt);
             return;
         }
+        // Retry recognized-but-empty parses before changing the source hash or
+        // treating all previously stored items as deleted.
+        if ((!Array.isArray(parsed.items) || parsed.items.length === 0)
+            && typeof rust.detect_content_format_wasm === 'function'
+            && rust.detect_content_format_wasm(cleaned) !== 'unknown') {
+            console.warn('[RSS Live Links] Rust parser returned no items for a recognized feed; retrying with the legacy parser.');
+            handleResponseLegacy(data, null, txt);
+            return;
+        }
         if (!hasContentChanged(data, cleaned, null)) {
             endUpdate(data, false);
             return;

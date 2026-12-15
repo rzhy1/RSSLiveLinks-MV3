@@ -271,3 +271,17 @@ test('Feed retention keeps only the configured two-page window and matching item
   assert.equal(feed.itemsSize, 4);
   assert.equal(itemsByGuid.e.guid, 'e');
 });
+
+
+test('Rust parser empty result retries legacy parsing before changing feed state', () => {
+  const context = loadCore();
+  let legacyCalls = 0;
+  context.handleResponseLegacy = function() { legacyCalls++; };
+  context.hasContentChanged = function() { throw new Error('hash must not be changed before fallback'); };
+  const data = { url: 'https://example.com/feed.xml', feed: {}, response: { feed: {} } };
+  context.handleResponseWithRust(data, '<rss><channel><item/></channel></rss>', {
+    parse_feed_json() { return JSON.stringify({ metadata: {}, items: [] }); },
+    detect_content_format_wasm() { return 'rss'; }
+  });
+  assert.equal(legacyCalls, 1);
+});

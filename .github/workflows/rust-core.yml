@@ -46,12 +46,15 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      - name: Generate Cargo lockfile
+        working-directory: rust
+        run: cargo generate-lockfile
       - name: Run native Rust tests
         working-directory: rust
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Build WASM release module
         working-directory: rust
-        run: cargo build --workspace --release --target wasm32-unknown-unknown
+        run: cargo build --locked --workspace --release --target wasm32-unknown-unknown
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Generate browser ES module bindings
@@ -69,6 +72,7 @@ jobs:
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
       - name: Run compiled WASM parity tests
         run: node --test tests/wasm-core.test.js
+          node --test tests/feed-core-baseline.test.js
       - name: Validate generated and extension JavaScript
         run: |
           node --input-type=module --check < wasm/rssll_wasm.js
@@ -134,6 +138,13 @@ jobs:
           test -f package/wasm/rssll_wasm_bg.wasm
           (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)
           unzip -t rss-live-links-mv3-rust-wasm.zip
+      - name: Upload generated Cargo lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssll-cargo-lockfile
+          path: rust/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload generated extension WASM assets
         uses: actions/upload-artifact@v4
         with:

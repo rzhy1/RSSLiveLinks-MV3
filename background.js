@@ -1440,7 +1440,7 @@ function mergeConfig(configJSON) {
 	var mods = false
 	var myOptions = {};
 	myOptions.subscriptions = [];
-	myOptions.groups = {};
+	myOptions.groups = options.groups || {};
 	options.subscriptions.forEach( function(feed) {
 		myOptions.subscriptions.push(feed);
 	});

@@ -43,6 +43,14 @@ test('WASM parser handles RSS 2.0, Atom 1.0 and JSON Feed fixtures', () => {
   ));
   assert.equal(titleFallback.metadata.feedTitle, 'Unknown Feed');
   assert.equal(titleFallback.items[0].title, 'Unknown title');
+  const blankXml = JSON.parse(wasm.parse_feed_json('<rss><channel><item><title> </title></item></channel></rss>', 'https://example.com/feed.xml', null));
+  assert.equal(blankXml.items[0].guid, 'gen:title|undefined');
+  assert.equal(blankXml.items[0].title, null);
+  const blankJson = JSON.parse(wasm.parse_feed_json('{"items":[{"title":" ","id":"","url":""}]}', 'https://example.com/feed.json', null));
+  assert.equal(blankJson.items[0].guid, 'gen:no-id|');
+  assert.equal(blankJson.items[0].title, '');
+  const ttl = JSON.parse(wasm.parse_feed_json('<rss><channel><ttl>60.0</ttl></channel></rss>', 'https://example.com/feed.xml', null));
+  assert.equal(ttl.metadata.ttl, 60);
 });
 
 test('WASM item diff preserves stable keys and update statistics', () => {
@@ -83,7 +91,7 @@ test('WASM replacement config normalizer preserves imported settings and reset s
 
 test('WASM configuration merge plan preserves existing subscriptions and seen states', () => {
   const plan = JSON.parse(wasm.merge_config_plan_json(
-    JSON.stringify({ subscriptions: [{ url: 'https://example.com/a' }] }),
+    JSON.stringify({ subscriptions: [{ url: 'https://example.com/a' }], groups: { old: 'existing group' } }),
     JSON.stringify({ 'https://example.com/a': { old: 2 } }),
     JSON.stringify({
       id: 'RSS Live Links',
@@ -100,6 +108,7 @@ test('WASM configuration merge plan preserves existing subscriptions and seen st
   ));
   assert.equal(plan.mods, true);
   assert.equal(plan.seenStatesChanged, true);
+  assert.deepEqual(plan.options.groups, { old: 'existing group' });
   assert.deepEqual(
     plan.options.subscriptions.map(feed => feed.url),
     ['https://example.com/a', 'https://example.com/b']
@@ -165,6 +174,9 @@ test('WASM retention keeps newest Feed items and unique deleted seen states', ()
   ));
   assert.deepEqual(added.deletedGuids, ['new', 'old']);
   assert.equal(added.deletedCount, 2);
+  const batch = JSON.parse(wasm.add_deleted_states_json('["old"]', '{"old":1}', 1, JSON.stringify([['a', 2], ['b', 1]])));
+  assert.deepEqual(batch.deletedGuids, ['b', 'a', 'old']);
+  assert.equal(batch.deletedCount, 3);
   const merged = JSON.parse(wasm.merge_seen_states_json(
     '{"gone":2,"same":1}', '{"same":2,"live":1}'
   ));
