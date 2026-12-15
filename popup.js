@@ -1137,26 +1137,16 @@ function moreStories(evt) {
 		showUrl(evt.currentTarget.link, false, false);
 }
 
-function beginBenchCycleForFeeds(items) {
-    if (!Array.isArray(items) || !items.length) return;
-    bgBridge.send('beginBenchCycle', [items.filter(Boolean).map(function(feed) {
-        return {url: feed.url, name: feed.name};
-    })]);
-}
-
 function reloadAllFeeds() {
     console.log("Manual refresh triggered. Scheduling all feeds by historical request duration.");
     loadingActive = false;
     loadingTotal = 0;
-
-    beginBenchCycleForFeeds(feeds);
     feeds.forEach(function(feed) { feed.updating = true; });
     bgBridge.send('restartFeeds', [feeds.map(function(feed) { return feed.url; }), options.defaultTimeout]);
     setLoadingMsg();
 }
 
 function reloadGroup(group) {
-	beginBenchCycleForFeeds(group.feeds);
 	loadingActive = false;
 	loadingTotal = 0;
 	group.feeds.forEach(function(feed) { if (feed) feed.updating = true; });
@@ -1177,7 +1167,6 @@ function reloadFeedEvent(evt) {
 }
 
 function reloadFeed(feed) {
-	beginBenchCycleForFeeds([feed]);
 	internalUpdateFeed(feed)
 	setLoadingMsg();
 }
