@@ -414,8 +414,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.proxyIndex = -1;
         this.requestData.directTried = true;
         this.requestData.requeuedAt = Date.now();
-        this.requestData.requeuedAt = Date.now();
-    this.manager.retryQueue.push(this.requestData);
+        this.manager.retryQueue.push(this.requestData);
         this._releaseSlot();
         return;
     }
@@ -450,7 +449,8 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.proxyIndex = firstProxy;
     }
 
-    // 排队顺序：先入队再归还槽位，避免重试被插到正在等待的订阅源之前反复抢占队首
+    // 排队顺序：先入队再归还槽位；正常任务队列优先于重试队列。
+    this.requestData.requeuedAt = Date.now();
     this.manager.retryQueue.push(this.requestData);
     this._releaseSlot();
 };
