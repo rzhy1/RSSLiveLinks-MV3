@@ -392,3 +392,19 @@ test('feed worker forwards Retry-After metadata to Feed without mutating stored 
   assert.equal(received.retryAfterMs, 120000);
   assert.equal(received.requestGeneration, 4);
 });
+
+
+test('Feed retry schedule never retries before the server Retry-After deadline', () => {
+  const context = loadScript('feed.js', { window: {} });
+  const feed = Object.create(context.Feed.prototype);
+  Object.assign(feed, {
+    _requestGeneration: 2,
+    updating: true,
+    error: undefined,
+    setError: function (message) { this.error = message; },
+    setExpireTime: function () { this.expire = new Date(this.updated.getTime() + 60000); }
+  });
+  feed.handleUpdate({ requestGeneration: 2, error: 'HTTP 429', retryAfterMs: 120000 });
+  assert.ok(feed.expire.getTime() - feed.updated.getTime() >= 120000);
+  assert.equal(feed._retryAfterMs, 0);
+});
