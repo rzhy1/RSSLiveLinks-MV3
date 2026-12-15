@@ -74,13 +74,26 @@ function reductionPercent(base, candidate) {
   return +((base - candidate) / base * 100).toFixed(2);
 }
 
-const [fifoPath, lptPath] = process.argv.slice(2);
-if (!fifoPath || !lptPath) {
-  console.error("Usage: node benchmarks/edge/analyze-scheduler-ab.mjs fifo.json lpt.json");
+const inputPaths = process.argv.slice(2);
+if (inputPaths.length < 1 || inputPaths.length > 2) {
+  console.error("Usage: node benchmarks/edge/analyze-scheduler-ab.mjs mixed-results.json");
+  console.error("   or: node benchmarks/edge/analyze-scheduler-ab.mjs fifo.json lpt.json");
   process.exit(2);
 }
-const fifo = load(fifoPath, "fifo");
-const lpt = load(lptPath, "lpt");
+let fifo;
+let lpt;
+if (inputPaths.length === 1) {
+  const mixed = JSON.parse(fs.readFileSync(inputPaths[0], "utf8"));
+  if (!Array.isArray(mixed)) throw new Error(inputPaths[0] + " must contain an RSSLLBench export array");
+  fifo = mixed.filter(run => run.scheduler_mode === "fifo");
+  lpt = mixed.filter(run => run.scheduler_mode === "lpt");
+  if (!fifo.length || !lpt.length || fifo.length + lpt.length !== mixed.length) {
+    throw new Error("Mixed export must contain non-empty fifo and lpt runs only; check scheduler_mode labels.");
+  }
+} else {
+  fifo = load(inputPaths[0], "fifo");
+  lpt = load(inputPaths[1], "lpt");
+}
 const fifoSummary = summarize(fifo);
 const lptSummary = summarize(lpt);
 const pairCount = Math.min(fifo.length, lpt.length);
