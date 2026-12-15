@@ -21,29 +21,22 @@ pub struct TrimmedDeletedStates {
 }
 
 
-pub fn add_deleted_state(
-    deleted_guids: &[String],
-    deleted_states: &Value,
-    deleted_count: usize,
-    guid: &str,
-    state: u8,
-) -> TrimmedDeletedStates {
+pub fn add_deleted_state(deleted_guids: &[String], deleted_states: &Value, deleted_count: usize, guid: &str, state: u8) -> TrimmedDeletedStates {
+    add_deleted_states(deleted_guids, deleted_states, deleted_count, &[(guid.to_owned(), state)])
+}
+
+/// Adds multiple deleted-item states in one pass to avoid repeated JSON round trips.
+pub fn add_deleted_states(deleted_guids: &[String], deleted_states: &Value, deleted_count: usize, entries: &[(String, u8)]) -> TrimmedDeletedStates {
     let mut guids = deleted_guids.to_vec();
     let mut states = deleted_states.as_object().cloned().unwrap_or_default();
     let mut count = deleted_count;
-    if state > 0 {
-        if states.get(guid).map_or(true, |value| !is_truthy(value)) {
-            count += 1;
-        }
-        guids.insert(0, guid.to_owned());
-        states.insert(guid.to_owned(), Value::from(state));
+    for (guid, state) in entries {
+        if *state == 0 { continue; }
+        if states.get(guid).map_or(true, |value| !is_truthy(value)) { count += 1; }
+        guids.insert(0, guid.clone());
+        states.insert(guid.clone(), Value::from(*state));
     }
-    TrimmedDeletedStates {
-        deleted_guids: guids,
-        deleted_states: Value::Object(states),
-        deleted_count: count,
-        trimmed: false,
-    }
+    TrimmedDeletedStates { deleted_guids: guids, deleted_states: Value::Object(states), deleted_count: count, trimmed: false }
 }
 
 pub fn merge_seen_states(deleted_states: &Value, current_states: &Value) -> Value {

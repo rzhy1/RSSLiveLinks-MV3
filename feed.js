@@ -32,6 +32,22 @@ var feedDelayTime = 0;
 /* sha256Sync lives in utilities.js */
 
 
+// 历史耗时优先调度：先启动预计耗时较长的订阅，减少慢源集中在整轮刷新末尾。
+// 稳定排序保留相同耗时订阅的原始顺序；首次刷新无历史样本时保持原顺序。
+function getFeedPriorityScore(feed) {
+	return Math.max(1, Number(feed && feed._avgRequestDurationMs) || 0);
+}
+
+function prioritizeFeedsByHistoricalDuration(feeds) {
+	return feeds.map(function(feed, index) {
+		return {feed: feed, index: index, duration: Math.max(0, Number(feed._avgRequestDurationMs) || 0)};
+	}).sort(function(a, b) {
+		return (b.duration - a.duration) || (a.index - b.index);
+	}).map(function(entry) {
+		return entry.feed;
+	});
+}
+
 function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.ownerWindow = window;
 	this.updated = new Date();
@@ -303,7 +319,8 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: !!priority };
+	var priorityScore = priority === true ? Number.MAX_SAFE_INTEGER : Math.max(0, Number(priority) || 0);
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: priorityScore };
 
 	localRunRequest("update_feed", request, this);
 }
@@ -352,6 +369,7 @@ Feed.prototype.handleUpdate = function(data) {
 	}
 	try {
 		if (data.error) {
+			this._retryAfterMs = Math.max(0, Number(data.retryAfterMs) || 0);
 			this.setError(data.error);
 			// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
 			// 避免代理本身故障时该订阅永久无法恢复
@@ -408,7 +426,8 @@ Feed.prototype.endUpdate = function(changed) {
         var retryDelay = rust && rust.retry_delay_ms_wasm
             ? rust.retry_delay_ms_wasm(this._failCount, normalDelay)
             : Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
-		this.expire = new Date(this.updated.getTime() + retryDelay);
+		this.expire = new Date(this.updated.getTime() + Math.max(retryDelay, this._retryAfterMs || 0));
+		this._retryAfterMs = 0;
 	} else {
 		this._failCount = 0;
 	}
@@ -452,6 +471,7 @@ Feed.prototype.populate = function(data) {
 		}
 	}
 	var deletedItems = newData.deletedItems;
+    var deletedStateEntries = [];
 
 	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
 		var im = new Image();
@@ -478,10 +498,12 @@ Feed.prototype.populate = function(data) {
 			var deletedState = this._seenStates[guid];
 			if (deletedState) {
 				delete this._seenStates[guid];
-				this.deletedSeenStates.addDeletedState(guid, deletedState);
+				deletedStateEntries.push([guid, deletedState]);
 			}
 		}
 	}
+
+    if (deletedStateEntries.length) this.deletedSeenStates.addDeletedStates(deletedStateEntries);
 
 	this.data = newData;
 	this.itemsSize = newData.itemGuids.length;
@@ -713,28 +735,29 @@ function DeletedSeenStates () {
 		return states;
 	}
 
-	this.addDeletedState = function(guid, state) {
-		if (state > 0) {
+	this.addDeletedStates = function(entries) {
+            var validEntries = (entries || []).filter(function(entry) { return entry && entry.length >= 2 && entry[1] > 0; });
+            if (!validEntries.length) return;
             var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-            if (rust && rust.add_deleted_state_json) {
+            if (rust && rust.add_deleted_states_json) {
                 try {
-                    var added = JSON.parse(rust.add_deleted_state_json(
-                        JSON.stringify(deletedGuids), JSON.stringify(deletedStates),
-                        deletedCount, guid, state
-                    ));
+                    var added = JSON.parse(rust.add_deleted_states_json(JSON.stringify(deletedGuids), JSON.stringify(deletedStates), deletedCount, JSON.stringify(validEntries)));
                     deletedGuids = added.deletedGuids;
                     deletedStates = added.deletedStates;
                     deletedCount = added.deletedCount;
                     return;
                 } catch (error) {
-                    console.warn('[RSS Live Links] Rust deleted-state add fallback:', error);
+                    console.warn('[RSS Live Links] Rust deleted-state batch fallback:', error);
                 }
             }
-			if (!deletedStates[guid]) deletedCount++;
-			deletedGuids.unshift(guid);
-			deletedStates[guid] = state;
-		}
-	}
+            validEntries.forEach(function(entry) {
+                var guid = entry[0], state = entry[1];
+                if (!deletedStates[guid]) deletedCount++;
+                deletedGuids.unshift(guid);
+                deletedStates[guid] = state;
+            });
+        }
+        this.addDeletedState = function(guid, state) { this.addDeletedStates([[guid, state]]); }
 
 	this.trim = function (size) {
         var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;

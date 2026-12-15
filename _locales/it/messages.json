@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -469,7 +469,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Vuoi\u003Cul>\u003Cli>\u003Cspan class=\"strong\">UNIRE\u003C/span> la configurazione importata con quella esistente, \u003Cspan class=\"emphasis\">o\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">SOSTITUIRE\u003C/span>\tla configurazione esistente con quella importata?\u003C/li>\u003C/ul>"
+      "message": "Vuoi<ul><li><span class=\"strong\">UNIRE</span> la configurazione importata con quella esistente, <span class=\"emphasis\">o</span></li><li><span class=\"strong\">SOSTITUIRE</span>\tla configurazione esistente con quella importata?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -779,7 +779,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Hai appena installato, o aggiornato,\u003Cbr>RSS Live Links versione $version$.\u003Cbr>Clicca qui per leggere le note di rilascio.\u003Cbr>Puoi sostenere lo sviluppo di RSS Live Links con una donazione nella pagina delle opzioni.",
+      "message": "Hai appena installato, o aggiornato,<br>RSS Live Links versione $version$.<br>Clicca qui per leggere le note di rilascio.<br>Puoi sostenere lo sviluppo di RSS Live Links con una donazione nella pagina delle opzioni.",
       "placeholders": {
          "version": {
             "content": "$1",

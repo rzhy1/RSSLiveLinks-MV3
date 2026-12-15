@@ -14,6 +14,7 @@ on:
       - "background.html"
       - "manifest.json"
       - "build-rust-wasm.cmd"
+      - "rust-toolchain.toml"
       - "tests/**"
   pull_request:
     branches: [main]
@@ -28,6 +29,7 @@ on:
       - "background.html"
       - "manifest.json"
       - "build-rust-wasm.cmd"
+      - "rust-toolchain.toml"
       - "tests/**"
 
 permissions:
@@ -39,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain and WASM target
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: wasm32-unknown-unknown
       - name: Cache Cargo dependencies
@@ -48,10 +50,10 @@ jobs:
           workspaces: rust
       - name: Run native Rust tests
         working-directory: rust
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Build WASM release module
         working-directory: rust
-        run: cargo build --workspace --release --target wasm32-unknown-unknown
+        run: cargo build --locked --workspace --release --target wasm32-unknown-unknown
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Generate browser ES module bindings
@@ -68,7 +70,9 @@ jobs:
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
       - name: Run compiled WASM parity tests
-        run: node --test tests/wasm-core.test.js
+        run: |
+          node --test tests/wasm-core.test.js
+          node --test tests/feed-core-baseline.test.js
       - name: Validate generated and extension JavaScript
         run: |
           node --input-type=module --check < wasm/rssll_wasm.js
@@ -79,10 +83,57 @@ jobs:
           node --check rust-loader.js
       - name: Package complete unpacked extension
         run: |
-          mkdir -p package/wasm
-          git archive HEAD | tar -x -C package
-          cp wasm/* package/wasm/
-          test -f package/manifest.json
+          mkdir -p package/wasm package/_locales package/img package/options package/xml4script
+          # Include every root-level runtime page, script and stylesheet.
+          cp ./*.js ./*.html ./*.css package/
+          cp -R _locales/. package/_locales/
+          cp -R img/. package/img/
+          cp -R options/. package/options/
+          cp -R xml4script/. package/xml4script/
+          cp manifest.json COPYING LICENSE NOTICE package/
+          cp wasm/rssll_wasm.js wasm/rssll_wasm_bg.wasm package/wasm/
+          # Validate every local script/stylesheet referenced by extension HTML,
+          # plus all manifest-declared icons and entry points.
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path('package')
+          manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
+          required = set()
+          def add(value):
+              if not isinstance(value, str) or not value:
+                  return
+              # Ignore absolute URLs and non-file schemes (chrome://, mailto:, etc.).
+              if value.startswith(('//', '#')) or re.match(r'^[a-z][a-z0-9+.-]*:', value, re.I):
+                  return
+              required.add(value.split('?', 1)[0].split('#', 1)[0])
+          for value in manifest.get('icons', {}).values(): add(value)
+          add(manifest.get('action', {}).get('default_icon'))
+          add(manifest.get('action', {}).get('default_popup'))
+          add(manifest.get('background', {}).get('service_worker'))
+          add(manifest.get('options_page'))
+          for entry in manifest.get('content_scripts', []):
+              for value in entry.get('js', []): add(value)
+              for value in entry.get('css', []): add(value)
+          for page in root.glob('*.html'):
+              source = page.read_text(encoding='utf-8')
+              for value in re.findall(r"""(?:src|href)\s*=\s*["']([^"']+)["']""", source, re.I):
+                  add(value)
+          missing = sorted(value for value in required if not (root / value).is_file())
+          if missing:
+              print('Missing runtime dependencies:', *missing, sep='\n  ')
+              sys.exit(1)
+          for forbidden in ('tests', 'benchmarks', 'rust', '.github', 'dist', 'store-assets'):
+              if (root / forbidden).exists():
+                  raise SystemExit('Development-only directory leaked into ZIP: ' + forbidden)
+          print('Runtime dependency validation passed:', len(required), 'referenced files')
+          PY
+          test -f package/popup.js
+          test -f package/bgbridge.js
+          test -f package/options/ui.js
+          test -f package/options/i18n.js
+          test -f package/options/options.js
+          test -f package/options/jscolor/jscolor.js
+          test -f package/updated.js
           test -f package/wasm/rssll_wasm.js
           test -f package/wasm/rssll_wasm_bg.wasm
           (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)

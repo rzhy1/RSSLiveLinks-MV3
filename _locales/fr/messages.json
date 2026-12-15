@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -445,7 +445,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Voulez-vous\u003Cul>\u003Cli>\u003Cspan class=\"strong\">FUSIONNER\u003C/span> la configuration importée avec la configuration actuelle, \u003Cspan class=\"emphasis\">ou\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">REMPLACER\u003C/span>\tla configuration actuelle avec la configuration importée ?\u003C/li>\u003C/ul>"
+      "message": "Voulez-vous<ul><li><span class=\"strong\">FUSIONNER</span> la configuration importée avec la configuration actuelle, <span class=\"emphasis\">ou</span></li><li><span class=\"strong\">REMPLACER</span>\tla configuration actuelle avec la configuration importée ?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -737,7 +737,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Vous avez installé ou fait une mise à jour de,\u003Cbr>RSS Live Links en version $version$.\u003Cbr>Cliquer ici pour voir les notes de cette nouvelle version.\u003Cbr>Vous pouvez maintenant contribuer au développement de RSS Live Links en faisant un don sur la page des options.",
+      "message": "Vous avez installé ou fait une mise à jour de,<br>RSS Live Links en version $version$.<br>Cliquer ici pour voir les notes de cette nouvelle version.<br>Vous pouvez maintenant contribuer au développement de RSS Live Links en faisant un don sur la page des options.",
       "placeholders": {
          "version": {
             "content": "$1",

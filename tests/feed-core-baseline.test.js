@@ -130,41 +130,31 @@ test('item diff assigns deterministic fingerprint suffixes to duplicate GUID ent
 });
 
 
-test('Rust item diff restores Date objects expected by the existing Feed UI', () => {
+test('item diff stays in JavaScript and never serializes full feed state through WASM', () => {
   const core = loadCore();
+  let wasmCalls = 0;
   core.window = {
     RSSLLRust: {
-      diff_items_json: () => JSON.stringify({
-        changed: true,
-        metadataChanged: false,
-        updateCycleId: 8,
-        itemGuids: ['rust-item'],
-        itemsByGuid: {
-          'rust-item': {
-            guid: 'rust-item',
-            title: 'Rust item',
-            description: '',
-            pubDate: '2025-12-01T10:00:00.000Z'
-          }
-        },
-        deletedItems: [],
-        stats: { additions: 1, deletions: 0, moves: 0, mods: 0 }
-      })
+      diff_items_json: () => {
+        wasmCalls++;
+        throw new Error('WASM diff must not be called');
+      }
     }
   };
-  const data = makeData();
+  const data = makeData([{ guid: 'old', title: 'Old', url: '', description: '' }]);
   const changed = core.processItems(data, [{
-    guid: 'rust-item',
-    title: 'Rust item',
+    guid: 'new',
+    title: 'New',
+    url: 'https://example.com/new',
     description: '',
     pubDate: new Date('2025-12-01T10:00:00.000Z')
   }]);
   assert.equal(changed, true);
-  assert.ok(data.response.feed.itemsByGuid['rust-item'].pubDate instanceof Date);
-  assert.equal(
-    data.response.feed.itemsByGuid['rust-item'].pubDate.toISOString(),
-    '2025-12-01T10:00:00.000Z'
-  );
+  assert.equal(wasmCalls, 0);
+  assert.deepEqual(Array.from(data.response.feed.itemGuids), ['new']);
+  assert.equal(data.response.feed.stats.additions, 1);
+  assert.equal(data.response.feed.stats.deletions, 1);
+  assert.ok(data.response.feed.itemsByGuid.new.pubDate instanceof Date);
 });
 
 test('unchanged items with a changed source hash are reported as metadata-only changes', () => {
@@ -262,4 +252,36 @@ test('Feed item retention avoids serializing the full map through WASM when no t
 
   assert.doesNotThrow(() => feed._trimStoredItems());
   assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c']);
+});
+
+
+test('Feed retention keeps only the configured two-page window and matching item map', () => {
+  const core = loadFeedModel();
+  const feed = Object.create(core.Feed.prototype);
+  const guids = ['a', 'b', 'c', 'd', 'e'];
+  const itemsByGuid = Object.fromEntries(guids.map(guid => [guid, { guid, body: 'x'.repeat(128) }]));
+  feed.maxItems = 2;
+  feed.itemsSize = guids.length;
+  feed.data = { itemGuids: guids.slice(), itemsByGuid };
+
+  feed._trimStoredItems();
+
+  assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(Object.keys(feed.data.itemsByGuid).sort(), ['a', 'b', 'c', 'd']);
+  assert.equal(feed.itemsSize, 4);
+  assert.equal(itemsByGuid.e.guid, 'e');
+});
+
+
+test('Rust parser empty result retries legacy parsing before changing feed state', () => {
+  const context = loadCore();
+  let legacyCalls = 0;
+  context.handleResponseLegacy = function() { legacyCalls++; };
+  context.hasContentChanged = function() { throw new Error('hash must not be changed before fallback'); };
+  const data = { url: 'https://example.com/feed.xml', feed: {}, response: { feed: {} } };
+  context.handleResponseWithRust(data, '<rss><channel><item/></channel></rss>', {
+    parse_feed_json() { return JSON.stringify({ metadata: {}, items: [] }); },
+    detect_content_format_wasm() { return 'rss'; }
+  });
+  assert.equal(legacyCalls, 1);
 });

@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -469,7 +469,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Do you wish to\u003Cul>\u003Cli>\u003Cspan class=\"strong\">MERGE\u003C/span> the imported configuration with the exisiting configuration, \u003Cspan class=\"emphasis\">or\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">REPLACE\u003C/span>\tthe exisitng configuration with the imported configuration?\u003C/li>\u003C/ul>"
+      "message": "Do you wish to<ul><li><span class=\"strong\">MERGE</span> the imported configuration with the exisiting configuration, <span class=\"emphasis\">or</span></li><li><span class=\"strong\">REPLACE</span>\tthe exisitng configuration with the imported configuration?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -779,7 +779,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "You have just installed, or upgraded to,\u003Cbr>RSS Live Links MV3 version $version$.\u003Cbr>Click here to see the release notes.",
+      "message": "You have just installed, or upgraded to,<br>RSS Live Links MV3 version $version$.<br>Click here to see the release notes.",
       "placeholders": {
          "version": {
             "content": "$1",

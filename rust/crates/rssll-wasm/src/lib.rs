@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
-use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, replace_config_plan, normalize_url, parse_feed, plan_bookmark_updates, add_deleted_state, merge_seen_states, trim_deleted_states, trim_feed_items, BookmarkItem, BookmarkNode, FeedItem};
+use rssll_core::{detect_content_format, diff_items, is_likely_feed_content, merge_config_plan, replace_config_plan, normalize_url, parse_feed, plan_bookmark_updates, add_deleted_state, add_deleted_states, merge_seen_states, trim_deleted_states, trim_feed_items, BookmarkItem, BookmarkNode, FeedItem};
 use rssll_core::{calculate_expire_time_ms, count_seen_states, next_request_generation, proxy_preference_after_result, proxy_request_decision, retry_delay_ms, seen_state_transition, stale_request_threshold_ms};
 
 /// Returns the legacy-compatible source hash used by existing Feed records.
@@ -74,6 +74,15 @@ pub fn add_deleted_state_json(
     let states: serde_json::Value = serde_json::from_str(deleted_states_json)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     let result = add_deleted_state(&guids, &states, deleted_count as usize, guid, state);
+    serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn add_deleted_states_json(deleted_guids_json: &str, deleted_states_json: &str, deleted_count: u32, entries_json: &str) -> Result<String, JsValue> {
+    let guids: Vec<String> = serde_json::from_str(deleted_guids_json).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let states: serde_json::Value = serde_json::from_str(deleted_states_json).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let entries: Vec<(String, u8)> = serde_json::from_str(entries_json).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let result = add_deleted_states(&guids, &states, deleted_count as usize, &entries);
     serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 

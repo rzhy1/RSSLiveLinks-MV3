@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -469,7 +469,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Vill du\u003Cul>\u003Cli>\u003Cspan class=\"strong\">SAMMANFOGA\u003C/span> den importerade konfigurationen med den existerande konfigurationen, \u003Cspan class=\"emphasis\">eller\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">ERSÄTTA\u003C/span>\tden existerande konfigurationen med den importerade?\u003C/li>\u003C/ul>"
+      "message": "Vill du<ul><li><span class=\"strong\">SAMMANFOGA</span> den importerade konfigurationen med den existerande konfigurationen, <span class=\"emphasis\">eller</span></li><li><span class=\"strong\">ERSÄTTA</span>\tden existerande konfigurationen med den importerade?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -779,7 +779,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Du har just installerat eller uppgraderat till,\u003Cbr>RSS Live Links version $version$.\u003Cbr>Klicka här för att se versionsinformationen.\u003Cbr>Nu kan du stödja utvecklingen av RSS Live Links genom att skänka pengar via inställningssidan.",
+      "message": "Du har just installerat eller uppgraderat till,<br>RSS Live Links version $version$.<br>Klicka här för att se versionsinformationen.<br>Nu kan du stödja utvecklingen av RSS Live Links genom att skänka pengar via inställningssidan.",
       "placeholders": {
          "version": {
             "content": "$1",

@@ -101,7 +101,8 @@ pub fn merge_config_plan(
 
     let mut options = Map::new();
     options.insert("subscriptions".into(), Value::Array(subscriptions));
-    options.insert("groups".into(), Value::Object(Map::new()));
+    let groups = current_options.get("groups").cloned().unwrap_or_else(|| Value::Object(Map::new()));
+    options.insert("groups".into(), groups);
     Ok(ConfigMergePlan {
         options: Value::Object(options),
         seen_states: Value::Object(seen_states),
@@ -168,6 +169,7 @@ mod tests {
         ).unwrap();
         assert!(plan.mods);
         assert!(plan.seen_states_changed);
+        assert_eq!(plan.options["groups"], json!({"old": "group"}));
         assert_eq!(plan.options["subscriptions"].as_array().unwrap().len(), 3);
         assert_eq!(plan.seen_states["https://example.com/a"]["item-1"], 2);
         assert_eq!(plan.seen_states["https://example.com/b"]["item-3"], 2);

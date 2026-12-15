@@ -1029,6 +1029,19 @@ function handleBridgeCall(request, sendResponse) {
 				feed.loadFeed(args[1] || options.defaultTimeout, true);
 			});
 			return false;
+		case 'restartFeeds':
+			var selectedFeeds = (args[0] || []).map(function(url) {
+				var index = feedInfo.feedsByURL[url];
+				return index === undefined ? null : feedInfo.feeds[index];
+			}).filter(Boolean);
+			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
+			selectedFeeds.forEach(function(feed) {
+				// A/B 两组仅改变批量队列顺序；超时、重试、代理回退与并发上限完全共用。
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+				feed.loadFeed(args[1] || options.defaultTimeout, getFeedPriorityScore(feed));
+			});
+			return false;
 		case 'setSeen':
 		case 'setRead':
 		case 'unsetRead':
@@ -1427,7 +1440,7 @@ function mergeConfig(configJSON) {
 	var mods = false
 	var myOptions = {};
 	myOptions.subscriptions = [];
-	myOptions.groups = {};
+	myOptions.groups = options.groups || {};
 	options.subscriptions.forEach( function(feed) {
 		myOptions.subscriptions.push(feed);
 	});
@@ -1921,12 +1934,13 @@ function autoUpdateFeeds() {
 function updateFeeds() {
 	var feeds = feedInfo.feeds;
 	var now = new Date();
-	for (var i = 0; i < feeds.length; ++i) {
-		var feed = feeds[i];
-		if (!feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime())) {
-			console.warn("Fetching feed \"" + feed.name + "\"");
-			feed.loadFeed(options.defaultTimeout);
-		}
+	var dueFeeds = prioritizeFeedsByHistoricalDuration(feeds.filter(function(feed) {
+		return !feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime());
+	}));
+	for (var i = 0; i < dueFeeds.length; ++i) {
+		var feed = dueFeeds[i];
+		console.warn("Fetching feed \"" + feed.name + "\"");
+		feed.loadFeed(options.defaultTimeout);
 	}
 }
 

@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -421,7 +421,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "你可以 \u003Cul>\u003Cli>\u003Cspan class=\"strong\">追加\u003C/span> 新設定到當前設定中(原有設定仍會被保留), \u003Cspan class=\"emphasis\">或\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">取代\u003C/span>\t原有設定為新設定(原有設定將會被移除)\u003C/li>\u003C/ul>"
+      "message": "你可以 <ul><li><span class=\"strong\">追加</span> 新設定到當前設定中(原有設定仍會被保留), <span class=\"emphasis\">或</span></li><li><span class=\"strong\">取代</span>\t原有設定為新設定(原有設定將會被移除)</li></ul>"
    },
    "opt_importMergeButton": {
       "message": "追加"
@@ -674,7 +674,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "你已經安裝, 或更新,\u003Cbr>RSS Live Links 版本 $version$.\u003Cbr>按此處閱讀更新日誌.",
+      "message": "你已經安裝, 或更新,<br>RSS Live Links 版本 $version$.<br>按此處閱讀更新日誌.",
       "placeholders": {
          "version": {
             "content": "$1",

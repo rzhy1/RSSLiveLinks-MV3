@@ -474,7 +474,10 @@ function setFeedTitleClass(feedLink, feed, setGroupTitle) {
 		feedTitleClass = "feedTitle " + feedTitleClass;
 		if (feedLink.className != feedTitleClass)
 			feedLink.className = feedTitleClass;
-		feedLink.iconBox.title = getFeedToolTip(feed);
+		var feedTooltip = getFeedToolTip(feed);
+		feedLink.title = feedTooltip;
+		if (feedLink.firstChild) feedLink.firstChild.title = feedTooltip;
+		feedLink.iconBox.title = feedTooltip;
 		// 后台异步识别到图标后要就地替换，否则已创建的订阅行会一直显示默认图标
 		var iconImg = feedLink.iconBox.firstChild;
 		if (iconImg && iconImg.tagName === "IMG" && feed.imageSrc && iconImg.getAttribute("src") !== feed.imageSrc) {
@@ -508,6 +511,7 @@ function setGroupTitleClass(group) {
 			if (feed.error) {
 				groupTitleClass = "errorFeedTitle";
 				checkUnseen = false;
+				checkUnread = false;
 			} else if (checkUnseen && feed.hasUnseen()) {
 				groupTitleClass = "unseenFeedTitle";
 				checkUnread = false;
@@ -520,7 +524,10 @@ function setGroupTitleClass(group) {
 			(unseenCount == 0 ? "" : (" (" + unseenCount +")"));
 		if (groupLink.className != groupTitleClass)
 			groupLink.className = groupTitleClass;
-		groupLink.iconBox.title = getGroupToolTip(group);
+		var groupTooltip = getGroupToolTip(group);
+		groupLink.title = groupTooltip;
+		if (groupLink.firstChild) groupLink.firstChild.title = groupTooltip;
+		groupLink.iconBox.title = groupTooltip;
 	}
 }
 
@@ -1131,32 +1138,19 @@ function moreStories(evt) {
 }
 
 function reloadAllFeeds() {
-    console.log("Manual refresh triggered. Resetting all feed 'updating' states.");
+    console.log("Manual refresh triggered. Scheduling all feeds by historical request duration.");
     loadingActive = false;
     loadingTotal = 0;
-
-    var len = feeds.length;
-    for (var i = 0; i < len; ++i) {
-        var feed = feeds[i];
-        
-        // **核心修改**: 在发起刷新前，强制重置 updating 状态
-        if (feed.updating) {
-            console.warn(`Feed "${feed.name}" is already updating; restarting it explicitly.`);
-            feed.updating = false;
-            bgBridge.send('restartFeed', [feed.url, options.defaultTimeout]);
-        } else {
-            internalUpdateFeed(feed);
-        }
-    }
+    feeds.forEach(function(feed) { feed.updating = true; });
+    bgBridge.send('restartFeeds', [feeds.map(function(feed) { return feed.url; }), options.defaultTimeout]);
     setLoadingMsg();
 }
 
 function reloadGroup(group) {
 	loadingActive = false;
 	loadingTotal = 0;
-	for (i in group.feeds) {
-		internalUpdateFeed(group.feeds[i]);
-	}
+	group.feeds.forEach(function(feed) { if (feed) feed.updating = true; });
+	bgBridge.send('restartFeeds', [group.feeds.filter(Boolean).map(function(feed) { return feed.url; }), options.defaultTimeout]);
 	setLoadingMsg();
 }
 
