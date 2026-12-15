@@ -12,6 +12,13 @@
     catch (_) { return false; }
   }
 
+  function percentile(values, p) {
+    if (!values.length) return null;
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var index = Math.max(0, Math.ceil(p * sorted.length) - 1);
+    return +sorted[index].toFixed(2);
+  }
+
   function memory() {
     var m = global.performance && global.performance.memory;
     if (!m) return null;
@@ -28,6 +35,10 @@
       started_at: new Date().toISOString(),
       start_ms: performance.now(),
       started_epoch_ms: Date.now(),
+      scheduler_mode: (function () {
+        try { return global.localStorage.getItem("RSSLL_SCHEDULER_MODE") === "fifo" ? "fifo" : "lpt"; }
+        catch (_) { return "lpt"; }
+      })(),
       expected: items.length,
       completed: 0,
       memory_before: memory(),
@@ -44,7 +55,10 @@
   function requestQueued(url, queue) {
     if (!enabled()) return;
     var item = feeds.get(url);
-    if (item) item.queue_at_enqueue = queue || null;
+    if (item) {
+      item.queue_at_enqueue = queue || null;
+      if (!item.queued_at_epoch_ms) item.queued_at_epoch_ms = Date.now();
+    }
   }
 
   function requestStarted(url, stats) {
@@ -56,6 +70,11 @@
     if (!item) return;
     var epochNow = Date.now();
     var cycleStart = activeCycle.started_epoch_ms || epochNow;
+    if (!item.first_started_epoch_ms) {
+      item.first_started_epoch_ms = epochNow;
+      item.first_start_order = activeCycle.feeds.length +
+        Array.from(feeds.values()).filter(function (feed) { return feed.first_started_epoch_ms; }).length;
+    }
     var queuedAt = stats && Number(stats.queued_at_epoch_ms);
     var totalQueueWait = stats && Number(stats.queue_wait_ms) || 0;
     var cycleQueueWait = queuedAt > 0
@@ -145,6 +164,14 @@
     var item = feeds.get(url);
     if (item && !item.completed) {
       item.completed = true;
+      item.completed_epoch_ms = Date.now();
+      item.cycle_completion_ms = +(item.completed_epoch_ms - activeCycle.started_epoch_ms).toFixed(2);
+      item.queue_to_complete_ms = item.queued_at_epoch_ms
+        ? +(item.completed_epoch_ms - item.queued_at_epoch_ms).toFixed(2)
+        : null;
+      item.service_after_slot_ms = item.first_started_epoch_ms
+        ? +(item.completed_epoch_ms - item.first_started_epoch_ms).toFixed(2)
+        : null;
       activeCycle.completed++;
       activeCycle.feeds.push(item);
       var progress = activeCycle.completed / activeCycle.expected;
@@ -155,10 +182,27 @@
       });
     }
     if (activeCycle.completed >= activeCycle.expected) {
+      var queueWaits = activeCycle.feeds.map(function (feed) { return Number(feed.queue_wait_ms) || 0; });
+      var completionTimes = activeCycle.feeds.map(function (feed) { return Number(feed.cycle_completion_ms) || 0; });
+      var serviceTimes = activeCycle.feeds.map(function (feed) { return Number(feed.service_after_slot_ms) || 0; });
+      var failedFeeds = activeCycle.feeds.filter(function (feed) { return !!feed.error; }).length;
       var report = {
         started_at: activeCycle.started_at,
+        scheduler_mode: activeCycle.scheduler_mode,
         feed_count: activeCycle.expected,
         elapsed_ms: +(performance.now() - activeCycle.start_ms).toFixed(2),
+        metrics: {
+          queue_wait_p50_ms: percentile(queueWaits, 0.50),
+          queue_wait_p90_ms: percentile(queueWaits, 0.90),
+          queue_wait_p95_ms: percentile(queueWaits, 0.95),
+          feed_completion_p50_ms: percentile(completionTimes, 0.50),
+          feed_completion_p90_ms: percentile(completionTimes, 0.90),
+          feed_completion_p95_ms: percentile(completionTimes, 0.95),
+          service_p50_ms: percentile(serviceTimes, 0.50),
+          service_p90_ms: percentile(serviceTimes, 0.90),
+          failed_feeds: failedFeeds,
+          slowest_feed_completion_ms: completionTimes.length ? Math.max.apply(null, completionTimes) : null
+        },
         memory_before: activeCycle.memory_before,
         memory_during: activeCycle.memory_during,
         memory_after: memory(),
