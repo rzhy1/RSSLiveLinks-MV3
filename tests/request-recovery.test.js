@@ -531,3 +531,49 @@ test('queue pump keeps filling slots after a synchronous transport setup failure
   assert.equal(manager.retryQueue.length, 0);
   assert.equal(manager.inFlight.size, 0);
 });
+
+
+test('feed duration history is recorded for coalesced subscribers and used for future scheduling', async () => {
+  class FakeXHR {
+    constructor() { this.listeners = {}; this.status = 200; this.responseText = '<rss/>'; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {
+      queueMicrotask(() => {
+        this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  const firstFeed = {};
+  const secondFeed = {};
+  const results = [];
+  const done = ctx => { results.push(ctx.testing.feed); };
+  const fail = (_ctx, error) => assert.fail(error);
+  const url = 'https://example.com/shared-duration.xml';
+
+  manager.runRequest(url, { testing: { feed: firstFeed } }, done, fail, 5, false);
+  manager.runRequest(url, { testing: { feed: secondFeed } }, done, fail, 5, false);
+  const request = manager.inFlight.get(url);
+  request.startedAt = Date.now() - 250;
+
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(results.length, 2);
+  assert.ok(firstFeed._avgRequestDurationMs >= 200);
+  assert.ok(secondFeed._avgRequestDurationMs >= 200);
+});
+
+test('historical duration scheduling starts slow feeds first and keeps stable order for ties', () => {
+  const context = loadScript('feed.js', { window: {} });
+  const fast = { name: 'fast', _avgRequestDurationMs: 100 };
+  const slowA = { name: 'slow-a', _avgRequestDurationMs: 900 };
+  const unknown = { name: 'unknown' };
+  const slowB = { name: 'slow-b', _avgRequestDurationMs: 900 };
+
+  const ordered = context.prioritizeFeedsByHistoricalDuration([fast, unknown, slowA, slowB]);
+
+  assert.deepEqual(ordered.map(feed => feed.name), ['slow-a', 'slow-b', 'fast', 'unknown']);
+});
