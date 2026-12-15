@@ -27,6 +27,7 @@
     activeCycle = {
       started_at: new Date().toISOString(),
       start_ms: performance.now(),
+      started_epoch_ms: Date.now(),
       expected: items.length,
       completed: 0,
       memory_before: memory(),
@@ -53,8 +54,32 @@
     if (!transportCycleStarts.has(url)) transportCycleStarts.set(url, now);
     var item = feeds.get(url);
     if (!item) return;
-    item.queue_wait_ms = stats && stats.queue_wait_ms || 0;
-    item.retry_queue_wait_ms = stats && stats.retry_queue_wait_ms || 0;
+    var epochNow = Date.now();
+    var cycleStart = activeCycle.started_epoch_ms || epochNow;
+    var queuedAt = stats && Number(stats.queued_at_epoch_ms);
+    var totalQueueWait = stats && Number(stats.queue_wait_ms) || 0;
+    var cycleQueueWait = queuedAt > 0
+      ? Math.max(0, epochNow - Math.max(queuedAt, cycleStart))
+      : Math.min(totalQueueWait, Math.max(0, epochNow - cycleStart));
+    var preexistingQueueWait = queuedAt > 0
+      ? Math.max(0, Math.min(epochNow, cycleStart) - queuedAt)
+      : Math.max(0, totalQueueWait - cycleQueueWait);
+    if (!stats || !stats.retry) {
+      item.queue_wait_ms = cycleQueueWait;
+      item.queue_wait_total_ms = totalQueueWait;
+      item.preexisting_queue_wait_ms = preexistingQueueWait;
+    } else {
+      var requeuedAt = Number(stats.requeued_at_epoch_ms) || 0;
+      var retryCycleWait = requeuedAt > 0
+        ? Math.max(0, epochNow - Math.max(requeuedAt, cycleStart))
+        : 0;
+      var retryPreexistingWait = requeuedAt > 0
+        ? Math.max(0, Math.min(epochNow, cycleStart) - requeuedAt)
+        : 0;
+      item.retry_queue_wait_ms = (item.retry_queue_wait_ms || 0) + retryCycleWait;
+      item.retry_queue_wait_total_ms = stats.retry_queue_wait_ms || 0;
+      item.preexisting_retry_queue_wait_ms = (item.preexisting_retry_queue_wait_ms || 0) + retryPreexistingWait;
+    }
     item.queue_state = stats ? {
       active_requests: stats.active_requests,
       normal_queue_depth: stats.normal_queue_depth,
@@ -67,7 +92,10 @@
       active_requests: stats && stats.active_requests,
       normal_queue_depth: stats && stats.normal_queue_depth,
       retry_queue_depth: stats && stats.retry_queue_depth,
-      retry: !!(stats && stats.retry)
+      retry: !!(stats && stats.retry),
+      queue_wait_cycle_ms: cycleQueueWait,
+      queue_wait_preexisting_ms: preexistingQueueWait,
+      queue_wait_total_ms: totalQueueWait
     });
   }
 
