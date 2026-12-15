@@ -79,12 +79,23 @@ jobs:
           node --check rust-loader.js
       - name: Package complete unpacked extension
         run: |
-          mkdir -p package/wasm
-          git archive HEAD | tar -x -C package
-          cp wasm/* package/wasm/
+          mkdir -p package/wasm package/_locales package/img package/options package/xml4script
+          cp manifest.json background.html background.js bgbridge.js bookmarks.js context.js feed.js feedWorker.js findrss.js options.html overlays.css popup.html rust-loader.js service_worker.js subscribe.html subscribe.js tabrss.js updated.html updated.js utilities.js webWorker.js webWorkerRun.js xmlhttp.js package/
+          cp -R _locales/. package/_locales/
+          cp -R img/. package/img/
+          cp -R options/. package/options/
+          cp -R xml4script/. package/xml4script/
+          cp COPYING LICENSE NOTICE package/
+          cp wasm/rssll_wasm.js wasm/rssll_wasm_bg.wasm package/wasm/
           test -f package/manifest.json
           test -f package/wasm/rssll_wasm.js
           test -f package/wasm/rssll_wasm_bg.wasm
+          test -f package/service_worker.js
+          test ! -e package/tests
+          test ! -e package/benchmarks
+          test ! -e package/rust
+          test ! -e package/.github
+          test ! -e package/dist
           (cd package && zip -qr ../rss-live-links-mv3-rust-wasm.zip .)
           unzip -t rss-live-links-mv3-rust-wasm.zip
       - name: Upload generated extension WASM assets
