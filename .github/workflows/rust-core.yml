@@ -86,7 +86,7 @@ jobs:
           cp -R img/. package/img/
           cp -R options/. package/options/
           cp -R xml4script/. package/xml4script/
-          cp COPYING LICENSE NOTICE package/
+          cp manifest.json COPYING LICENSE NOTICE package/
           cp wasm/rssll_wasm.js wasm/rssll_wasm_bg.wasm package/wasm/
           # Validate every local script/stylesheet referenced by extension HTML,
           # plus all manifest-declared icons and entry points.
