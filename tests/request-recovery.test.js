@@ -377,3 +377,18 @@ test('a failed retry is appended behind other queued feeds instead of blocking t
   assert.match(order[1], /normal\.xml/);
   assert.match(order[2], /api\.allorigins\.win/);
 });
+
+
+test('feed worker forwards Retry-After metadata to Feed without mutating stored items', () => {
+  const context = loadScript('feedWorker.js', { window: {} });
+  let received;
+  const data = {
+    response: { feed: {} },
+    retryAfterMs: 120000,
+    requestGeneration: 4,
+    testing: { feed: { handleUpdate: response => { received = response; } } }
+  };
+  context.endUpdate(data, false);
+  assert.equal(received.retryAfterMs, 120000);
+  assert.equal(received.requestGeneration, 4);
+});
