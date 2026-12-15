@@ -431,3 +431,46 @@ test('a requeued feed is terminated when its original total request budget expir
   assert.match(failure, /total request budget exhausted/);
   assert.equal(manager.inFlight.size, 0);
 });
+
+
+test('100 concurrent feeds drain through the configured request limit without duplicate callbacks', async () => {
+  let active = 0;
+  let peak = 0;
+  let completed = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() {
+      active++;
+      peak = Math.max(peak, active);
+      queueMicrotask(() => {
+        active--;
+        this.status = 200;
+        this.responseText = '<rss/>';
+        this.onload();
+        this.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(4);
+  const tasks = Array.from({ length: 100 }, (_, index) => new Promise((resolve, reject) => {
+    manager.runRequest(
+      'https://example.com/feed-' + index + '.xml',
+      { index },
+      () => { completed++; resolve(); },
+      (_ctx, error) => reject(new Error(error)),
+      5,
+      false
+    );
+  }));
+  await Promise.all(tasks);
+  assert.equal(completed, 100);
+  assert.ok(peak <= 4, 'peak active transport count must respect maxRunning');
+  assert.equal(manager.activeRequests, 0);
+  assert.equal(manager.requestQueue.length, 0);
+  assert.equal(manager.retryQueue.length, 0);
+  assert.equal(manager.inFlight.size, 0);
+});
