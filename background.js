@@ -1032,6 +1032,19 @@ function handleBridgeCall(request, sendResponse) {
 				feed.loadFeed(args[1] || options.defaultTimeout, true);
 			});
 			return false;
+		case 'restartFeeds':
+			var selectedFeeds = (args[0] || []).map(function(url) {
+				var index = feedInfo.feedsByURL[url];
+				return index === undefined ? null : feedInfo.feeds[index];
+			}).filter(Boolean);
+			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
+			selectedFeeds.forEach(function(feed) {
+				// 批量手动刷新：慢源先取得并发槽位；无历史耗时的源以最低优先级稳定排队。
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+				feed.loadFeed(args[1] || options.defaultTimeout, Math.max(1, Number(feed._avgRequestDurationMs) || 0));
+			});
+			return false;
 		case 'setSeen':
 		case 'setRead':
 		case 'unsetRead':
