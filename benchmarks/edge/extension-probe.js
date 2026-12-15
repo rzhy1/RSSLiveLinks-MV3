@@ -186,6 +186,7 @@
     }
     if (activeCycle.completed >= activeCycle.expected) {
       var queueWaits = activeCycle.feeds.map(function (feed) { return Number(feed.queue_wait_ms) || 0; });
+      var retryQueueWaits = activeCycle.feeds.map(function (feed) { return Number(feed.retry_queue_wait_ms) || 0; });
       var completionTimes = activeCycle.feeds.map(function (feed) { return Number(feed.cycle_completion_ms) || 0; });
       var serviceTimes = activeCycle.feeds.map(function (feed) { return Number(feed.service_after_slot_ms) || 0; });
       var failedFeeds = activeCycle.feeds.filter(function (feed) { return !!feed.error; }).length;
@@ -207,6 +208,9 @@
           queue_wait_p50_ms: percentile(queueWaits, 0.50),
           queue_wait_p90_ms: percentile(queueWaits, 0.90),
           queue_wait_p95_ms: percentile(queueWaits, 0.95),
+          retry_queue_wait_p50_ms: percentile(retryQueueWaits, 0.50),
+          retry_queue_wait_p90_ms: percentile(retryQueueWaits, 0.90),
+          retry_queue_wait_p95_ms: percentile(retryQueueWaits, 0.95),
           feed_completion_p50_ms: percentile(completionTimes, 0.50),
           feed_completion_p90_ms: percentile(completionTimes, 0.90),
           feed_completion_p95_ms: percentile(completionTimes, 0.95),
