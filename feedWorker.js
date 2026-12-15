@@ -51,7 +51,7 @@ function runUpdate(id, data) {
 		stats: feed.stats,
 		faviconURL: feed.faviconURL
 	};
-	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy, !!data.priority);
+	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy, data.priority || 0);
 };
 
 function endUpdate (data, changed) {
