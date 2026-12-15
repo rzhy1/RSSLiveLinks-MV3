@@ -288,3 +288,92 @@ test('duplicate active feed URLs share one transport and fan out success callbac
   assert.deepEqual(results.sort(), ['first:<rss/>', 'second:<rss/>']);
   assert.equal(manager.inFlight.size, 0);
 });
+
+
+for (const status of [520, 522]) {
+  test('HTTP ' + status + ' remains eligible for one proxy fallback', async () => {
+    const requests = [];
+    class FakeXHR {
+      constructor() { this.listeners = {}; requests.push(this); }
+      addEventListener(name, callback) { this.listeners[name] = callback; }
+      open(method, url) { this.url = url; }
+      send() {
+        const current = this;
+        queueMicrotask(() => {
+          current.status = requests.length === 1 ? status : 200;
+          current.responseText = '<rss/>';
+          if (current.status === 200) current.onload();
+          else current.onload();
+          current.listeners.loadend();
+        });
+      }
+    }
+    const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+    const manager = new context.XMLHttpRequestManager();
+    const result = await new Promise(resolve => manager.runRequest(
+      'https://example.com/gateway.xml', {},
+      (_ctx, _doc, text) => resolve({ text }),
+      (_ctx, error) => assert.fail(error),
+      5, false
+    ));
+    assert.equal(result.text, '<rss/>');
+    assert.equal(requests.length, 2);
+    assert.match(requests[1].url, /api\.allorigins\.win/);
+  });
+}
+
+test('a failed refresh leaves the existing Feed data object untouched', () => {
+  const context = loadScript('feed.js', { window: {} });
+  const feed = Object.create(context.Feed.prototype);
+  const oldData = { itemGuids: ['old'], itemsByGuid: { old: { guid: 'old', title: 'Keep me' } } };
+  let populated = false;
+  Object.assign(feed, {
+    _requestGeneration: 1,
+    data: oldData,
+    setError: function (message) { this.error = message; },
+    endUpdate: function () { this.updating = false; },
+    populate: function () { populated = true; }
+  });
+  feed.handleUpdate({ requestGeneration: 1, error: 'HTTP 522' });
+  assert.equal(feed.data, oldData);
+  assert.equal(feed.data.itemsByGuid.old.title, 'Keep me');
+  assert.equal(populated, false);
+});
+
+test('a failed retry is appended behind other queued feeds instead of blocking them', async () => {
+  const order = [];
+  let count = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open(_method, url) { this.url = url; }
+    send() {
+      const current = this;
+      count++;
+      order.push(current.url);
+      queueMicrotask(() => {
+        if (count === 1) {
+          current.status = 0;
+          current.onerror();
+        } else {
+          current.status = 200;
+          current.responseText = '<rss/>';
+          current.onload();
+        }
+        current.listeners.loadend();
+      });
+    }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(1);
+  const done = () => {};
+  const fail = (_ctx, error) => assert.fail(error);
+  manager.runRequest('https://example.com/slow.xml', {}, done, fail, 5, false);
+  manager.runRequest('https://example.com/normal.xml', {}, done, fail, 5, false);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(order.length, 3);
+  assert.match(order[0], /slow\.xml/);
+  assert.match(order[1], /normal\.xml/);
+  assert.match(order[2], /api\.allorigins\.win/);
+});
