@@ -88,19 +88,6 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
                 requestData.retryQueueWaitMs = (requestData.retryQueueWaitMs || 0) +
                     Math.max(0, now - (requestData.requeuedAt || now));
             }
-            if (typeof window !== 'undefined' && window.RSSLLBench) {
-                window.RSSLLBench.requestStarted(requestData.url, {
-                    queue_wait_ms: requestData.queueWaitMs || 0,
-                    retry_queue_wait_ms: requestData.retryQueueWaitMs || 0,
-                    active_requests: this.activeRequests,
-                    normal_queue_depth: this.requestQueue.length,
-                    retry_queue_depth: this.retryQueue.length,
-                    retry: !!requestData.isRetrying,
-                    queued_at_epoch_ms: requestData.queuedAt || 0,
-                    requeued_at_epoch_ms: requestData.requeuedAt || 0,
-                    retry_queue_wait_ms: requestData.retryQueueWaitMs || 0
-                });
-            }
             new XMLHttpRequestor(this, requestData);
         }
     } finally {
@@ -190,13 +177,6 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
     this.inFlight.set(url, requestData);
-    if (typeof window !== 'undefined' && window.RSSLLBench) {
-        window.RSSLLBench.requestQueued(url, {
-            active_requests: this.activeRequests,
-            normal_queue_depth: this.requestQueue.length,
-            retry_queue_depth: this.retryQueue.length
-        });
-    }
     this._enqueueRequest(requestData);
     this._runNextInQueue();
 };
