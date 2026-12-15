@@ -1039,10 +1039,10 @@ function handleBridgeCall(request, sendResponse) {
 			}).filter(Boolean);
 			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
 			selectedFeeds.forEach(function(feed) {
-				// 批量手动刷新：慢源先取得并发槽位；无历史耗时的源以最低优先级稳定排队。
+				// A/B 两组仅改变批量队列顺序；超时、重试、代理回退与并发上限完全共用。
 				feed.updating = false;
 				feed._loadStartedAt = 0;
-				feed.loadFeed(args[1] || options.defaultTimeout, Math.max(1, Number(feed._avgRequestDurationMs) || 0));
+				feed.loadFeed(args[1] || options.defaultTimeout, getFeedPriorityScore(feed));
 			});
 			return false;
 		case 'setSeen':
