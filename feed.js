@@ -32,6 +32,18 @@ var feedDelayTime = 0;
 /* sha256Sync lives in utilities.js */
 
 
+// 按历史请求耗时优先调度慢源（Longest Processing Time first）。
+// 首轮没有历史数据时保持原顺序；稳定排序保证同耗时订阅不乱序。
+function prioritizeFeedsByHistoricalDuration(feeds) {
+	return feeds.map(function(feed, index) {
+		return {feed: feed, index: index, duration: Math.max(0, Number(feed._avgRequestDurationMs) || 0)};
+	}).sort(function(a, b) {
+		return (b.duration - a.duration) || (a.index - b.index);
+	}).map(function(entry) {
+		return entry.feed;
+	});
+}
+
 function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.ownerWindow = window;
 	this.updated = new Date();
