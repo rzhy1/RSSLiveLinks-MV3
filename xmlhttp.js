@@ -95,7 +95,10 @@ XMLHttpRequestManager.prototype._runNextInQueue = function() {
                     active_requests: this.activeRequests,
                     normal_queue_depth: this.requestQueue.length,
                     retry_queue_depth: this.retryQueue.length,
-                    retry: !!requestData.isRetrying
+                    retry: !!requestData.isRetrying,
+                    queued_at_epoch_ms: requestData.queuedAt || 0,
+                    requeued_at_epoch_ms: requestData.requeuedAt || 0,
+                    retry_queue_wait_ms: requestData.retryQueueWaitMs || 0
                 });
             }
             new XMLHttpRequestor(this, requestData);
