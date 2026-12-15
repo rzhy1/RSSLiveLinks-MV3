@@ -43,6 +43,7 @@ jobs:
           node --check feedWorker.js
           node --check popup.js
           node --check benchmarks/edge/extension-probe.js
+          node --check benchmarks/edge/analyze-scheduler-ab.mjs
       - name: Run parser parity and browser benchmark
         run: node benchmarks/edge/run-headless.mjs
       - name: Upload browser benchmark result
