@@ -524,7 +524,7 @@ test('queue pump keeps filling slots after a synchronous transport setup failure
       false
     );
   }
-  assert.equal(attempts, 5);
+  assert.equal(attempts, 10);
   assert.equal(failures, 5);
   assert.equal(manager.activeRequests, 0);
   assert.equal(manager.requestQueue.length, 0);
