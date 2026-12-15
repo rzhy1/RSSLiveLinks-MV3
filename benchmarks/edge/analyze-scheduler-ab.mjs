@@ -38,6 +38,7 @@ function summarize(runs) {
   const attempts = runs.reduce((sum, run) => sum + Number(run.metrics && run.metrics.transport_attempts || 0), 0);
   const retryAttempts = runs.reduce((sum, run) => sum + Number(run.metrics && run.metrics.retry_attempts || 0), 0);
   const feedsWithRetries = runs.reduce((sum, run) => sum + Number(run.metrics && run.metrics.feeds_with_retries || 0), 0);
+  const maxActiveRequests = runs.reduce((max, run) => Math.max(max, Number(run.metrics && run.metrics.max_active_requests || 0)), 0);
   return {
     runs: runs.length,
     elapsed_ms: { p50: percentile(elapsed, .5), p90: percentile(elapsed, .9), p95: percentile(elapsed, .95) },
@@ -64,6 +65,7 @@ function summarize(runs) {
     failed_feeds: failed,
     failed_feed_rate: feedCount ? +(failed / feedCount * 100).toFixed(3) : null,
     feeds_with_retries: feedsWithRetries,
+    max_active_requests: maxActiveRequests,
     transport_attempts: attempts,
     retry_attempts: retryAttempts
   };
