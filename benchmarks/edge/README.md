@@ -37,7 +37,7 @@
 3. 在 Offscreen DevTools Console 执行：
    `localStorage.setItem("RSSLL_BENCHMARK", "1"); location.reload();`
 4. 重新打开 Offscreen DevTools，执行 `RSSLLBench.status()` 确认 enabled 为 true。
-5. 让同一批订阅源完成一次刷新。探针会记录每轮刷新总耗时、订阅数、每个订阅的网络等待、解析、差异计算、worker 总耗时，以及 Offscreen JS heap 刷新前、刷新中（约 25%/50%/75% Feed 完成时）和刷新后快照。
+5. 让同一批订阅源完成一次刷新。探针会记录每轮刷新总耗时、订阅数、每个订阅的初始队列等待、失败重试队列等待、实际并发/队列深度、网络链路总等待、最后一次尝试耗时、解析、差异计算、worker 总耗时，以及 Offscreen JS heap 刷新前、刷新中（约 25%/50%/75% Feed 完成时）和刷新后快照。
 6. 执行 `copy(RSSLLBench.export())` 复制 JSON 结果。Edge 任务管理器（Shift+Esc）同时记录 RSS Live Links / Offscreen 相关进程在刷新前、刷新中、刷新后的内存。至少进行 10 次热刷新，并单独记录一次扩展冷启动。
 7. 测完后执行 `localStorage.removeItem("RSSLL_BENCHMARK"); location.reload();` 关闭探针。
 
