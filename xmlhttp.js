@@ -50,6 +50,7 @@ function parseRetryAfter(value) {
 
 function XMLHttpRequestManager() {
     this.requestQueue = [];
+    this.retryQueue = [];
     this.activeRequests = 0;
     this.maxRunning = 4;
     this.failedUntil = new Map();
@@ -63,14 +64,14 @@ XMLHttpRequestManager.prototype.setMaxRunning = function(maxRunning) {
 
 XMLHttpRequestManager.prototype._requestFinished = function() {
     this.activeRequests--;
-    if (this.requestQueue.length > 0) {
+    if (this.requestQueue.length > 0 || this.retryQueue.length > 0) {
         this._runNextInQueue();
     }
 };
 
 XMLHttpRequestManager.prototype._runNextInQueue = function() {
-    if (this.activeRequests < this.maxRunning && this.requestQueue.length > 0) {
-        const requestData = this.requestQueue.shift();
+    if (this.activeRequests < this.maxRunning && (this.requestQueue.length > 0 || this.retryQueue.length > 0)) {
+        const requestData = this.requestQueue.length > 0 ? this.requestQueue.shift() : this.retryQueue.shift();
         if (requestData) {
             this.activeRequests++;
             new XMLHttpRequestor(this, requestData);
@@ -83,8 +84,13 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
     if (existing) {
         existing.subscribers.push({ context: context, doneFunc: doneFunc, failFunc: failFunc });
         if (priority) {
-            const queued = this.requestQueue.findIndex(item => item.url === url);
-            if (queued > 0) this.requestQueue.unshift(this.requestQueue.splice(queued, 1)[0]);
+            let queued = this.requestQueue.findIndex(item => item.url === url);
+            if (queued >= 0) this.requestQueue.splice(queued, 1);
+            else {
+                queued = this.retryQueue.findIndex(item => item.url === url);
+                if (queued >= 0) this.retryQueue.splice(queued, 1);
+            }
+            if (queued >= 0) this.requestQueue.unshift(existing);
         }
         return;
     }
@@ -377,7 +383,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.isProxied = false;
         this.requestData.proxyIndex = -1;
         this.requestData.directTried = true;
-        this.manager.requestQueue.push(this.requestData);
+        this.manager.retryQueue.push(this.requestData);
         this._releaseSlot();
         return;
     }
