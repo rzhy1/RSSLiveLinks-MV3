@@ -474,3 +474,60 @@ test('100 concurrent feeds drain through the configured request limit without du
   assert.equal(manager.retryQueue.length, 0);
   assert.equal(manager.inFlight.size, 0);
 });
+
+
+test('raising the concurrency limit during a refresh immediately fills every newly available slot', () => {
+  let started = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() {}
+    send() { started++; }
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(1);
+  const done = () => {};
+  const fail = (_ctx, error) => assert.fail(error);
+  for (let i = 0; i < 4; i++) {
+    manager.runRequest('https://example.com/dynamic-' + i + '.xml', {}, done, fail, 5, false);
+  }
+  assert.equal(started, 1);
+  assert.equal(manager.requestQueue.length, 3);
+
+  manager.setMaxRunning(3);
+
+  assert.equal(started, 3);
+  assert.equal(manager.activeRequests, 3);
+  assert.equal(manager.requestQueue.length, 1);
+});
+
+test('queue pump keeps filling slots after a synchronous transport setup failure', () => {
+  let attempts = 0;
+  class FakeXHR {
+    constructor() { this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    open() { attempts++; throw new Error('synthetic setup failure'); }
+    send() {}
+  }
+  const context = loadScript('xmlhttp.js', { XMLHttpRequest: FakeXHR });
+  const manager = new context.XMLHttpRequestManager();
+  manager.setMaxRunning(3);
+  let failures = 0;
+  for (let i = 0; i < 5; i++) {
+    manager.runRequest(
+      'https://example.com/setup-' + i + '.xml',
+      {},
+      () => assert.fail('request should not succeed'),
+      () => { failures++; },
+      5,
+      false
+    );
+  }
+  assert.equal(attempts, 5);
+  assert.equal(failures, 5);
+  assert.equal(manager.activeRequests, 0);
+  assert.equal(manager.requestQueue.length, 0);
+  assert.equal(manager.retryQueue.length, 0);
+  assert.equal(manager.inFlight.size, 0);
+});
