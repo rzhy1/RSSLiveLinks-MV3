@@ -64,6 +64,9 @@
   function requestStarted(url, stats) {
     if (!enabled()) return;
     var now = performance.now();
+    if (activeCycle) {
+      activeCycle.max_active_requests = Math.max(activeCycle.max_active_requests || 0, Number(stats && stats.active_requests) || 0);
+    }
     transportStarts.set(url, now);
     if (!transportCycleStarts.has(url)) transportCycleStarts.set(url, now);
     var item = feeds.get(url);
@@ -186,6 +189,15 @@
       var completionTimes = activeCycle.feeds.map(function (feed) { return Number(feed.cycle_completion_ms) || 0; });
       var serviceTimes = activeCycle.feeds.map(function (feed) { return Number(feed.service_after_slot_ms) || 0; });
       var failedFeeds = activeCycle.feeds.filter(function (feed) { return !!feed.error; }).length;
+      var totalAttempts = activeCycle.feeds.reduce(function (sum, feed) {
+        return sum + (feed.attempts ? feed.attempts.length : 0);
+      }, 0);
+      var retryAttempts = activeCycle.feeds.reduce(function (sum, feed) {
+        return sum + (feed.attempts || []).filter(function (attempt) { return !!attempt.retry; }).length;
+      }, 0);
+      var feedsWithRetries = activeCycle.feeds.filter(function (feed) {
+        return (feed.attempts || []).some(function (attempt) { return !!attempt.retry; });
+      }).length;
       var report = {
         started_at: activeCycle.started_at,
         scheduler_mode: activeCycle.scheduler_mode,
@@ -201,6 +213,10 @@
           service_p50_ms: percentile(serviceTimes, 0.50),
           service_p90_ms: percentile(serviceTimes, 0.90),
           failed_feeds: failedFeeds,
+          feeds_with_retries: feedsWithRetries,
+          transport_attempts: totalAttempts,
+          retry_attempts: retryAttempts,
+          max_active_requests: activeCycle.max_active_requests || 0,
           slowest_feed_completion_ms: completionTimes.length ? Math.max.apply(null, completionTimes) : null
         },
         memory_before: activeCycle.memory_before,
