@@ -96,8 +96,12 @@ jobs:
           manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
           required = set()
           def add(value):
-              if isinstance(value, str) and value and not value.startswith(('http://', 'https://', 'data:', '#')):
-                  required.add(value.split('?', 1)[0].split('#', 1)[0])
+              if not isinstance(value, str) or not value:
+                  return
+              # Ignore absolute URLs and non-file schemes (chrome://, mailto:, etc.).
+              if value.startswith(('//', '#')) or re.match(r'^[a-z][a-z0-9+.-]*:', value, re.I):
+                  return
+              required.add(value.split('?', 1)[0].split('#', 1)[0])
           for value in manifest.get('icons', {}).values(): add(value)
           add(manifest.get('action', {}).get('default_icon'))
           add(manifest.get('action', {}).get('default_popup'))
