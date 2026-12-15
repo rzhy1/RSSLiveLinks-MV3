@@ -81,11 +81,7 @@ jobs:
         run: |
           mkdir -p package/wasm package/_locales package/img package/options package/xml4script
           # Include every root-level runtime page, script and stylesheet.
-          # This intentionally keeps popup.js, updated.js and bgbridge.js in the package.
-          find . -maxdepth 1 -type f \\
-            \\( -name '*.js' -o -name '*.html' -o -name '*.css' \\) \\
-            -exec cp {} package/ \\
-            \\
+          cp ./*.js ./*.html ./*.css package/
           cp -R _locales/. package/_locales/
           cp -R img/. package/img/
           cp -R options/. package/options/
@@ -112,11 +108,11 @@ jobs:
               for value in entry.get('css', []): add(value)
           for page in root.glob('*.html'):
               source = page.read_text(encoding='utf-8')
-              for value in re.findall(r'''(?:src|href)\\s*=\\s*["']([^"']+)["']''', source, re.I):
+              for value in re.findall(r"""(?:src|href)\s*=\s*["']([^"']+)["']""", source, re.I):
                   add(value)
           missing = sorted(value for value in required if not (root / value).is_file())
           if missing:
-              print('Missing runtime dependencies:', *missing, sep='\\n  ')
+              print('Missing runtime dependencies:', *missing, sep='\n  ')
               sys.exit(1)
           for forbidden in ('tests', 'benchmarks', 'rust', '.github', 'dist', 'store-assets'):
               if (root / forbidden).exists():
