@@ -3,6 +3,7 @@
   var runs = [];
   var activeCycle = null;
   var requests = new Map();
+  var transportStarts = new Map();
   var feeds = new Map();
 
   function enabled() {
@@ -38,6 +39,35 @@
     console.info("[RSSLL_BENCH] cycle started", items.length, "feeds");
   }
 
+  function requestQueued(url, queue) {
+    if (!enabled()) return;
+    var item = feeds.get(url);
+    if (item) item.queue_at_enqueue = queue || null;
+  }
+
+  function requestStarted(url, stats) {
+    if (!enabled()) return;
+    transportStarts.set(url, performance.now());
+    var item = feeds.get(url);
+    if (!item) return;
+    item.queue_wait_ms = stats && stats.queue_wait_ms || 0;
+    item.retry_queue_wait_ms = stats && stats.retry_queue_wait_ms || 0;
+    item.queue_state = stats ? {
+      active_requests: stats.active_requests,
+      normal_queue_depth: stats.normal_queue_depth,
+      retry_queue_depth: stats.retry_queue_depth,
+      last_attempt_was_retry: !!stats.retry
+    } : null;
+    item.attempts = item.attempts || [];
+    item.attempts.push({
+      started_at_ms: +performance.now().toFixed(2),
+      active_requests: stats && stats.active_requests,
+      normal_queue_depth: stats && stats.normal_queue_depth,
+      retry_queue_depth: stats && stats.retry_queue_depth,
+      retry: !!(stats && stats.retry)
+    });
+  }
+
   function beginRequest(url) {
     if (!enabled()) return;
     requests.set(url, performance.now());
@@ -47,9 +77,12 @@
 
   function responseReceived(url) {
     if (!enabled()) return;
-    var start = requests.get(url);
+    var start = transportStarts.get(url);
     var item = feeds.get(url);
-    if (item && start !== undefined) item.phases.network_wait_ms = +(performance.now() - start).toFixed(2);
+    if (item && start !== undefined) {
+      item.phases.transport_wait_ms = +(performance.now() - start).toFixed(2);
+      item.phases.network_wait_ms = item.phases.transport_wait_ms;
+    }
   }
 
   function recordPhase(url, name, duration) {
@@ -68,6 +101,7 @@
       item.error = details && details.error ? String(details.error).slice(0, 240) : null;
     }
     requests.delete(url);
+    transportStarts.delete(url);
   }
 
   function completeFeed(url) {
@@ -104,6 +138,8 @@
     enabled: enabled,
     beginCycle: beginCycle,
     beginRequest: beginRequest,
+    requestQueued: requestQueued,
+    requestStarted: requestStarted,
     responseReceived: responseReceived,
     recordPhase: recordPhase,
     finishRequest: finishRequest,
