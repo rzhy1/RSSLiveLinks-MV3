@@ -154,8 +154,9 @@ XMLHttpRequestor.prototype._releaseSlot = function() {
 
 // 终止失败：统一出口，保证只回调一次、只归还一次槽位
 XMLHttpRequestor.prototype._fail = function(errorMessage) {
-    if (this.failed) return;
+    if (this.failed || this.requestData.completed) return;
     this.failed = true;
+    this.manager.inFlight.delete(this.requestData.url);
     if (this.requestData.context) this.requestData.context.retryAfterMs = this.requestData.retryAfterMs || 0;
     const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
     if (lastAttempt && (lastAttempt.status === 404 || lastAttempt.status === 410)) {
@@ -166,7 +167,11 @@ XMLHttpRequestor.prototype._fail = function(errorMessage) {
         `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
     );
     this._releaseSlot();
-    this.requestData.failFunc(this.requestData.context, `All attempts failed: ${this.requestData.url}\n${history.join("\n") || errorMessage}`);
+    const finalError = 'All attempts failed: ' + this.requestData.url + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || errorMessage);
+    this.requestData.failFunc(this.requestData.context, finalError);
+    (this.requestData.subscribers || []).forEach(function (subscriber) {
+        try { subscriber.failFunc(subscriber.context, finalError); } catch (e) { console.error('Coalesced failure callback failed', e); }
+    });
 };
 
 XMLHttpRequestor.prototype._completeSuccess = function(doc, text) {
