@@ -32,9 +32,25 @@ var feedDelayTime = 0;
 /* sha256Sync lives in utilities.js */
 
 
-// 按历史请求耗时优先调度慢源（Longest Processing Time first）。
+// A/B 实验只切换队列顺序：fifo 为原始 FIFO 基线，lpt 为历史耗时优先。
+// 默认保持现有 LPT 行为；设置 Offscreen localStorage 后可在两组间切换。
+function getFeedSchedulerMode() {
+	try {
+		return window.localStorage.getItem("RSSLL_SCHEDULER_MODE") === "fifo" ? "fifo" : "lpt";
+	} catch (_) {
+		return "lpt";
+	}
+}
+
+function getFeedPriorityScore(feed) {
+	return getFeedSchedulerMode() === "fifo"
+		? 0
+		: Math.max(1, Number(feed && feed._avgRequestDurationMs) || 0);
+}
+
 // 首轮没有历史数据时保持原顺序；稳定排序保证同耗时订阅不乱序。
 function prioritizeFeedsByHistoricalDuration(feeds) {
+	if (getFeedSchedulerMode() === "fifo") return feeds.slice();
 	return feeds.map(function(feed, index) {
 		return {feed: feed, index: index, duration: Math.max(0, Number(feed._avgRequestDurationMs) || 0)};
 	}).sort(function(a, b) {
