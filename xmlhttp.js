@@ -520,7 +520,7 @@ XMLHttpRequestor.prototype._runXhr = function() {
             const retryAfter = xhr.status === 429 && xhr.getResponseHeader ? xhr.getResponseHeader('Retry-After') : null;
             if (retryAfter) this.requestData.retryAfterMs = parseRetryAfter(retryAfter);
             this.requestData.attemptHistory.push({
-                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : 'direct',
+                endpoint: isProxied && proxyIndex >= 0 ? ((this.requestData.proxyPlan || [])[proxyIndex] || {}).name || 'proxy' : 'direct',
                 proxied: !!isProxied,
                 status: xhr.status || 0,
                 durationMs: Date.now() - attemptStartedAt,
@@ -583,7 +583,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.isRetrying = true;
         this.requestData.retryCount = retryCount + 1;
         // 这次直连 + 当前代理之后的剩余代理（GitHub 之后还要再走 CORS 代理）
-        this.requestData.maxAttempts = retryCount + 2 + proxyCountFrom(proxyIndex + 1, url);
+        this.requestData.maxAttempts = retryCount + 2 + Math.max(0, (this.requestData.proxyPlan || []).length - proxyIndex - 1);
         // 直连失败后从当前代理的下一个继续，避免绕回把 gh-proxy 再试一遍
         this.requestData.proxyRestartIndex = proxyIndex + 1;
         this.requestData.isProxied = false;
