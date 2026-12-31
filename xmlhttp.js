@@ -10,7 +10,7 @@
 // 非 GitHub 订阅是 直连 -> CORS 代理。
 // 注意：扩展发出的请求本来就经过浏览器代理扩展（ZeroOmega/Clash 等）转发，
 // “直连”已经是代理规则决定后的连接，因此不再单独重复一次同地址请求。
-const CORS_PROXY_SERVICES = [
+var CORS_PROXY_SERVICES = [
     {
         name: 'gh-proxy.com',
         githubOnly: true,
@@ -56,6 +56,7 @@ function setGitHubProxyEnabled(allow) {
  * 自定义代理视为本机/自有服务，不受“允许第三方代理”开关限制。
  */
 var customCorsProxyTemplate = "";
+var MAX_FEED_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 function buildCustomProxyService(template) {
     var value = String(template || "").trim();
@@ -74,17 +75,16 @@ function buildCustomProxyService(template) {
 }
 
 function setCustomCorsProxy(template) {
-    // 先移除旧的用户自定义项，保证列表里最多只有一条且改动后立即生效
-    for (var i = CORS_PROXY_SERVICES.length - 1; i >= 0; i--) {
-        if (CORS_PROXY_SERVICES[i].name === 'custom') CORS_PROXY_SERVICES.splice(i, 1);
-    }
     var service = buildCustomProxyService(template);
+    var nextServices = CORS_PROXY_SERVICES.filter(function(item) { return item.name !== "custom"; });
     customCorsProxyTemplate = service ? String(template).trim() : "";
-    if (!service) return;
-    // 插到 GitHub 专用项之后：GitHub 订阅仍然是 gh-proxy -> 浏览器代理 -> CORS 代理
-    var insertAt = 0;
-    while (insertAt < CORS_PROXY_SERVICES.length && CORS_PROXY_SERVICES[insertAt].githubOnly) insertAt++;
-    CORS_PROXY_SERVICES.splice(insertAt, 0, service);
+    if (service) {
+        var insertAt = 0;
+        while (insertAt < nextServices.length && nextServices[insertAt].githubOnly) insertAt++;
+        nextServices.splice(insertAt, 0, service);
+    }
+    // 原子替换数组引用；已开始的请求持有自己的 proxyPlan 快照。
+    CORS_PROXY_SERVICES = nextServices;
 }
 
 function isProxyAllowed(index, url) {
@@ -239,8 +239,12 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
     // 其他订阅是 直连 -> CORS 代理，代理偏好沿用历史记录。
     // GitHub 不沿用历史“代理优先”，每次都从 gh-proxy 开始。
     const proxied = (allowGitHubProxy && isGitHubUrl(url)) || !!preferProxy;
-    const firstProxy = proxied ? nextAllowedProxyIndex(0, url) : -1;
-    const proxyCount = allowedProxyCount(url);
+    const proxyPlan = CORS_PROXY_SERVICES.filter(function(service) {
+        return (!service.githubOnly || (allowGitHubProxy && isGitHubUrl(url))) &&
+            (!service.thirdParty || allowThirdPartyProxy);
+    });
+    const firstProxy = proxied && proxyPlan.length > 0 ? 0 : -1;
+    const proxyCount = proxyPlan.length;
     const requestData = {
         url,
         context,
@@ -250,6 +254,7 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         priorityScore,
         isProxied: proxied && firstProxy >= 0,
         proxyIndex: firstProxy,
+        proxyPlan: proxyPlan,
         directTried: !(proxied && firstProxy >= 0),
         retryCount: 0,
         attemptHistory: [],
@@ -372,8 +377,9 @@ XMLHttpRequestor.prototype._run = function() {
 XMLHttpRequestor.prototype._buildRequestUrl = function() {
     const { url, isProxied, proxyIndex } = this.requestData;
     let requestUrl;
-    if (isProxied && proxyIndex >= 0 && proxyIndex < CORS_PROXY_SERVICES.length) {
-        const proxyService = CORS_PROXY_SERVICES[proxyIndex];
+    const proxyPlan = this.requestData.proxyPlan || [];
+    if (isProxied && proxyIndex >= 0 && proxyIndex < proxyPlan.length) {
+        const proxyService = proxyPlan[proxyIndex];
         // GitHub 订阅每轮都会先走 gh-proxy，属常规首跳；只在回退时才打印，避免刷屏。
         if (this.requestData.attemptHistory.length > 0) {
             console.info(`Using proxy (fallback): ${proxyService.name}`);
@@ -438,7 +444,31 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
                     if (res.status === 429 && res.headers) err.retryAfter = res.headers.get('Retry-After');
                     throw err;
                 }
-                return res.text();
+                const contentLength = Number(res.headers && res.headers.get("Content-Length")) || 0;
+                if (contentLength > MAX_FEED_RESPONSE_BYTES) throw new Error("Feed response exceeds 5 MB limit");
+                if (!res.body || typeof res.body.getReader !== "function") {
+                    return res.text().then(function(text) {
+                        if (new Blob([text]).size > MAX_FEED_RESPONSE_BYTES) throw new Error("Feed response exceeds 5 MB limit");
+                        return text;
+                    });
+                }
+                const reader = res.body.getReader(), chunks = [];
+                let total = 0;
+                return reader.read().then(function consume(part) {
+                    if (part.done) {
+                        const bytes = new Uint8Array(total);
+                        let offset = 0;
+                        chunks.forEach(function(chunk) { bytes.set(chunk, offset); offset += chunk.length; });
+                        return new TextDecoder().decode(bytes);
+                    }
+                    total += part.value.byteLength;
+                    if (total > MAX_FEED_RESPONSE_BYTES) {
+                        reader.cancel().catch(function() {});
+                        throw new Error("Feed response exceeds 5 MB limit");
+                    }
+                    chunks.push(part.value);
+                    return reader.read().then(consume);
+                });
             })
             .then(text => finish(null, text))
             .catch(err => {
@@ -495,6 +525,11 @@ XMLHttpRequestor.prototype._runXhr = function() {
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
                 if (context) context.usedProxy = !!isProxied;
+                if (typeof xhr.responseText === "string" && new Blob([xhr.responseText]).size > MAX_FEED_RESPONSE_BYTES) {
+                    recordAttempt("Feed response exceeds 5 MB limit");
+                    this._fail("Feed response exceeds 5 MB limit");
+                    return;
+                }
                 this._completeSuccess(null, xhr.responseText);
             } else {
                 const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
@@ -566,17 +601,18 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
 
     if (isProxied) {
         // 代理请求失败 - 尝试下一个允许使用的代理
-        const nextProxyIndex = nextAllowedProxyIndexFrom(proxyIndex + 1, url);
+        const nextProxyIndex = proxyIndex + 1 < (this.requestData.proxyPlan || []).length ? proxyIndex + 1 : -1;
         if (nextProxyIndex < 0) {
             this._fail(errorMessage);
             return;
         }
-        console.warn(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} failed (${errorMessage}), switching to: ${CORS_PROXY_SERVICES[nextProxyIndex].name}`);
+        const proxyPlan = this.requestData.proxyPlan || [];
+        console.warn(`Proxy ${(proxyPlan[proxyIndex] || {}).name || "unknown"} failed (${errorMessage}), switching to: ${(proxyPlan[nextProxyIndex] || {}).name || "unknown"}`);
         this.requestData.proxyIndex = nextProxyIndex;
     } else {
         // 原始请求失败 - 切换到代理模式；代理优先过的源从已试过的代理之后继续
-        const firstProxy = nextAllowedProxyIndexFrom(this.requestData.proxyRestartIndex || 0, url);
-        if (firstProxy < 0) {
+        const firstProxy = this.requestData.proxyRestartIndex || 0;
+        if (firstProxy >= (this.requestData.proxyPlan || []).length) {
             this._fail(errorMessage);
             return;
         }
