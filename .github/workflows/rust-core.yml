@@ -52,6 +52,33 @@ jobs:
       - name: Build WASM release module
         working-directory: rust
         run: cargo build --workspace --release --target wasm32-unknown-unknown
+      - name: Install Binaryen WASM optimizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes binaryen
+      - name: Optimize release WASM for size
+        working-directory: rust
+        shell: bash
+        run: |
+          wasm_file=target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+          original_size=$(wc -c < "$wasm_file" | tr -d ' ')
+          wasm-opt --version
+          wasm-opt -Oz --strip-debug "$wasm_file" -o "$wasm_file.optimized"
+          optimized_size=$(wc -c < "$wasm_file.optimized" | tr -d ' ')
+          if (( optimized_size < original_size )); then
+            mv "$wasm_file.optimized" "$wasm_file"
+            result="kept optimized output"
+          else
+            rm "$wasm_file.optimized"
+            result="kept original output (optimizer did not reduce size)"
+          fi
+          {
+            echo "### Binaryen WASM optimization"
+            echo
+            echo "- Original: ${original_size} bytes"
+            echo "- Optimized: ${optimized_size} bytes"
+            echo "- Result: ${result}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Generate browser ES module bindings
