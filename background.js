@@ -125,11 +125,12 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         let origin, pathname;
         try {
             const u = new URL(pageUrl);
-            if (u.protocol !== "http:" && u.protocol !== "https:") return;
-            if (/^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u.hostname)) return;
+            if (u.protocol !== "http:" && u.protocol !== "https:") { validatingTabs.delete(tabId); return; }
+            if (/^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u.hostname)) { validatingTabs.delete(tabId); return; }
             origin = u.origin;
             pathname = u.pathname;
         } catch(e) {
+            validatingTabs.delete(tabId);
             return;
         }
         
