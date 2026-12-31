@@ -113,6 +113,21 @@ function load() {
 
 // Saves options to localStorage.
 function save_options() {
+	// 空值/非数字不能写入配置（JSON.stringify(NaN) 会静默变成 null）。
+	var numericFields = [
+		[maxItemsCount, "最大条目数"], [maxConcurrent, "最大并发请求数"],
+		[sortItems, "排序方式"], [popupDensity, "弹窗密度"],
+		[defaultTtl, "默认 TTL"], [defaultTimeout, "默认超时"],
+		[popUpWidth, "弹窗宽度"], [popUpHeight, "弹窗高度"]
+	];
+	for (var nf = 0; nf < numericFields.length; nf++) {
+		var fieldValue = String(numericFields[nf][0].value || "").trim();
+		if (fieldValue !== "" && !Number.isFinite(Number(fieldValue))) {
+			alert(numericFields[nf][1] + "必须是有效数字");
+			numericFields[nf][0].focus();
+			return;
+		}
+	}
 
 	var optionMods = false;
 	var newOptions = {};
@@ -641,7 +656,7 @@ function addNewGroup() {
 	if (newName == '') {
 		newGroup.value = '';
 	} else if (feedGroupsByURL["group " + newName]) {
-		alert(chrome.i18n.getMessage("opt_duplicateGroupName"));
+		alert(chrome.i18n.getMessage("opt_duplicateGroupName", [newName]));
 	} else {
 		addGroup({name: newName, url: "group " + newName, idx: feedGroups.length - 1});
 		groupmods = true;
@@ -1075,8 +1090,9 @@ function importReplace(data) {
 }
 
 function importMerge(data) {
-	save_options();
-	return bgBridge.call('mergeConfig', [data]).then(function() {
+	return Promise.resolve(save_options()).then(function() {
+		return bgBridge.call('mergeConfig', [data]);
+	}).then(function() {
 		return true;
 	}).catch(function(err) {
 		alert(chrome.i18n.getMessage("opt_badConfig") + ": " + err);
@@ -1094,7 +1110,7 @@ function importOPML(replace, data) {
 			var docOK = false;
 			var parser=new DOMParser();
 			var	doc=parser.parseFromString(data,"text/xml");
-			if (doc) {
+			if (doc && !doc.getElementsByTagName("parsererror").length) {
 				var opml = doc.getElementsByTagName("opml")[0];
 				if (opml) {
 					var body = opml.getElementsByTagName("body")[0];
@@ -1239,20 +1255,26 @@ function saveFile(file, data, type, button) {
 
 function fsError(hd, e) {
 	var msg = '';
-	switch (e.code) {
-	  case FileError.QUOTA_EXCEEDED_ERR:
+	var errorCode = e && (e.code || e.name);
+	switch (errorCode) {
+	  case 10:
+	  case "QuotaExceededError":
 	    msg = 'QUOTA_EXCEEDED_ERR';
 	    break;
-	  case FileError.NOT_FOUND_ERR:
+	  case 1:
+	  case "NotFoundError":
 	    msg = 'NOT_FOUND_ERR';
 	    break;
-	  case FileError.SECURITY_ERR:
+	  case 2:
+	  case "SecurityError":
 	    msg = 'SECURITY_ERR';
 	    break;
-	  case FileError.INVALID_MODIFICATION_ERR:
+	  case 9:
+	  case "InvalidModificationError":
 	    msg = 'INVALID_MODIFICATION_ERR';
 	    break;
-	  case FileError.INVALID_STATE_ERR:
+	  case 7:
+	  case "InvalidStateError":
 	    msg = 'INVALID_STATE_ERR';
 	    break;
 	  default:
