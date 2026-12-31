@@ -122,7 +122,7 @@ function save_options() {
 	];
 	for (var nf = 0; nf < numericFields.length; nf++) {
 		var fieldValue = String(numericFields[nf][0].value || "").trim();
-		if (fieldValue !== "" && !Number.isFinite(Number(fieldValue))) {
+		if (fieldValue === "" || !Number.isFinite(Number(fieldValue))) {
 			alert(numericFields[nf][1] + "必须是有效数字");
 			numericFields[nf][0].focus();
 			return Promise.resolve(false);
@@ -651,6 +651,13 @@ function doModify(row) {
 }
 
 function addSubscriptionFromForm(feed) {
+	try {
+		var parsedUrl = new URL(String(feed && feed.url || "").trim());
+		if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") throw new Error("invalid protocol");
+	} catch (e) {
+		alert("订阅地址必须是有效的 http:// 或 https:// URL");
+		return;
+	}
 	mods=true;
 	addSubscription(feed);
 }
