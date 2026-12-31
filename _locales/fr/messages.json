@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "clic: Marquer tous les éléments vus\nalt-maj-clic: Marquer tous les éléments lus"
+      "message": "clic: Marquer tous les éléments vus\nmaj-clic: Marquer tous les éléments lus"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -273,7 +273,7 @@
       "message": "Demander avant de rafraîchir un flux ouvert quand des mises à jour sont disponibles"
    },
    "opt_askOnUpdateLabel": {
-      "message": "Ne pas rafraîchir"
+      "message": "Demander avant de rafraîchir"
    },
    "opt_availableFeedsHeader": {
       "message": "Flux disponibles"
@@ -445,7 +445,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Voulez-vous\u003Cul>\u003Cli>\u003Cspan class=\"strong\">FUSIONNER\u003C/span> la configuration importée avec la configuration actuelle, \u003Cspan class=\"emphasis\">ou\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">REMPLACER\u003C/span>\tla configuration actuelle avec la configuration importée ?\u003C/li>\u003C/ul>"
+      "message": "Voulez-vous<ul><li><span class=\"strong\">FUSIONNER</span> la configuration importée avec la configuration actuelle, <span class=\"emphasis\">ou</span></li><li><span class=\"strong\">REMPLACER</span>\tla configuration actuelle avec la configuration importée ?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -737,7 +737,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Vous avez installé ou fait une mise à jour de,\u003Cbr>RSS Live Links en version $version$.\u003Cbr>Cliquer ici pour voir les notes de cette nouvelle version.\u003Cbr>Vous pouvez maintenant contribuer au développement de RSS Live Links en faisant un don sur la page des options.",
+      "message": "Vous avez installé ou fait une mise à jour de,<br>RSS Live Links en version $version$.<br>Cliquer ici pour voir les notes de cette nouvelle version.<br>Vous pouvez maintenant contribuer au développement de RSS Live Links en faisant un don sur la page des options.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -782,6 +782,18 @@
       "message": "Autoriser les proxys CORS tiers"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "Si l'accès direct échoue, l'URL du flux est envoyée au proxy public api.allorigins.win. Désactivez pour n'utiliser aucun proxy."
+      "message": "Si l'accès direct échoue, l'URL du flux est envoyée au proxy public api.allorigins.win. Désactivez pour n'utiliser aucun proxy CORS public (les flux GitHub passent toujours par gh-proxy.com)."
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "Proxy CORS personnalisé"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "Facultatif. Utilisé avant les proxys publics intégrés lorsqu'une requête directe échoue. {url} ou %url% représente l'URL du flux (par ex. https://my-proxy.example.com/raw?url={url}) ; sans espace réservé, l'URL encodée est ajoutée à la fin. Laisser vide pour désactiver."
+   },
+   "opt_useGhProxyLabel": {
+      "message": "Router les flux GitHub via gh-proxy.com"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "Lorsque cette option est activée, les flux de github.com, *.github.io et *githubusercontent.com sont essayés dans l'ordre gh-proxy.com -> direct -> proxy CORS (trois tentatives). Désactiver pour utiliser le chemin normal direct -> proxy CORS."
    }
 }

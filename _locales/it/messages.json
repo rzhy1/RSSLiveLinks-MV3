@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "click: Segna tutti i feed come visti\nalt-shift-click: Segna tutti i feed come letti"
+      "message": "click: Segna tutti i feed come visti\nshift-click: Segna tutti i feed come letti"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -469,7 +469,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Vuoi\u003Cul>\u003Cli>\u003Cspan class=\"strong\">UNIRE\u003C/span> la configurazione importata con quella esistente, \u003Cspan class=\"emphasis\">o\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">SOSTITUIRE\u003C/span>\tla configurazione esistente con quella importata?\u003C/li>\u003C/ul>"
+      "message": "Vuoi<ul><li><span class=\"strong\">UNIRE</span> la configurazione importata con quella esistente, <span class=\"emphasis\">o</span></li><li><span class=\"strong\">SOSTITUIRE</span>\tla configurazione esistente con quella importata?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -779,7 +779,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Hai appena installato, o aggiornato,\u003Cbr>RSS Live Links versione $version$.\u003Cbr>Clicca qui per leggere le note di rilascio.\u003Cbr>Puoi sostenere lo sviluppo di RSS Live Links con una donazione nella pagina delle opzioni.",
+      "message": "Hai appena installato, o aggiornato,<br>RSS Live Links versione $version$.<br>Clicca qui per leggere le note di rilascio.<br>Puoi sostenere lo sviluppo di RSS Live Links con una donazione nella pagina delle opzioni.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -791,6 +791,18 @@
       "message": "Consenti proxy CORS di terze parti"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "Se l'accesso diretto fallisce, l'URL del feed viene inviata al proxy pubblico api.allorigins.win. Disattiva per non usare alcun proxy."
+      "message": "Se l'accesso diretto fallisce, l'URL del feed viene inviata al proxy pubblico api.allorigins.win. Disattiva per non usare alcun proxy CORS pubblico (i feed GitHub passano comunque da gh-proxy.com)."
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "Proxy CORS personalizzato"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "Facoltativo. Usato prima dei proxy pubblici integrati quando una richiesta diretta fallisce. {url} o %url% indica l'URL del feed (es. https://my-proxy.example.com/raw?url={url}); senza segnaposto l'URL codificato viene aggiunto in coda. Lasciare vuoto per disattivarlo."
+   },
+   "opt_useGhProxyLabel": {
+      "message": "Instrada i feed GitHub tramite gh-proxy.com"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "Se attivo, i feed su github.com, *.github.io e *githubusercontent.com vengono provati nell'ordine gh-proxy.com -> diretto -> proxy CORS (tre tentativi). Disattivare per usare il percorso normale diretto -> proxy CORS."
    }
 }

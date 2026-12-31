@@ -32,6 +32,22 @@ var feedDelayTime = 0;
 /* sha256Sync lives in utilities.js */
 
 
+// 历史耗时优先调度：先启动预计耗时较长的订阅，减少慢源集中在整轮刷新末尾。
+// 稳定排序保留相同耗时订阅的原始顺序；首次刷新无历史样本时保持原顺序。
+function getFeedPriorityScore(feed) {
+	return Math.max(1, Number(feed && feed._avgRequestDurationMs) || 0);
+}
+
+function prioritizeFeedsByHistoricalDuration(feeds) {
+	return feeds.map(function(feed, index) {
+		return {feed: feed, index: index, duration: Math.max(0, Number(feed._avgRequestDurationMs) || 0)};
+	}).sort(function(a, b) {
+		return (b.duration - a.duration) || (a.index - b.index);
+	}).map(function(entry) {
+		return entry.feed;
+	});
+}
+
 function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.ownerWindow = window;
 	this.updated = new Date();
@@ -57,6 +73,8 @@ function Feed(name, url, maxEnts, refreshTime, defaultTtl, faviconURL) {
 	this.defaultTtl = defaultTtl;
 	this.networkTimeout = 0;
 	this.itemsSize = 0;
+	// 峰值条目数，用于裁剪已删除条目的状态；未初始化会让 trim(undefined) 永不生效
+	this.maxItemsSize = 0;
 	this.deletedSeenStates = new DeletedSeenStates();
 	this.feedTitle = this.name;
 	this._seenStates ={};
@@ -253,13 +271,16 @@ Feed.prototype.setExpireTime = function() {
 
 Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 
+	// 必须在函数顶部声明：否则变量提升后，正常刷新路径（!this.updating）里
+	// rust 恒为 undefined，Rust 的请求代号与代理决策永远不会执行
+	var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
+
 	if (this.updating) {
 		// 自愈：一次完整尝试最多是 direct + direct(fetch) + 代理三段，
 		// 若请求已经明显超过这个时长仍没有回调，说明它卡在传输层了。
 		// 此时不能再拒绝，否则该订阅会永久停在 updating，手动刷新也会被
 		// 静默忽略（弹窗只能看到旧错误），只有重载扩展才恢复。
 		var myTimeout = (this.networkTimeout > 0 ? this.networkTimeout : parseInt(dfltTimeout, 10)) || 0;
-		var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
         var staleAfterMs = rust && rust.stale_request_threshold_ms_wasm
             ? rust.stale_request_threshold_ms_wasm(myTimeout)
             : Math.max(90000, (myTimeout > 0 ? myTimeout * 3000 : 120000) + 30000);
@@ -303,7 +324,8 @@ Feed.prototype.loadFeed = function(dfltTimeout, priority) {
 		if (this._proxyLoads % 10 === 0) usePreferProxy = false;
 	}
 
-	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: !!priority };
+	var priorityScore = priority === true ? Number.MAX_SAFE_INTEGER : Math.max(0, Number(priority) || 0);
+	var request = { feed: this.data, url: this.url, name: this.name, timeout: dfltTimeout, preferProxy: usePreferProxy, requestGeneration: this._requestGeneration, priority: priorityScore };
 
 	localRunRequest("update_feed", request, this);
 }
@@ -352,6 +374,7 @@ Feed.prototype.handleUpdate = function(data) {
 	}
 	try {
 		if (data.error) {
+			this._retryAfterMs = Math.max(0, Number(data.retryAfterMs) || 0);
 			this.setError(data.error);
 			// 代理优先的源整条链路都失败：撤销偏好，下一轮重新从直连试起，
 			// 避免代理本身故障时该订阅永久无法恢复
@@ -408,7 +431,8 @@ Feed.prototype.endUpdate = function(changed) {
         var retryDelay = rust && rust.retry_delay_ms_wasm
             ? rust.retry_delay_ms_wasm(this._failCount, normalDelay)
             : Math.min(60000 * Math.pow(2, this._failCount - 1), Math.max(60000, normalDelay));
-		this.expire = new Date(this.updated.getTime() + retryDelay);
+		this.expire = new Date(this.updated.getTime() + Math.max(retryDelay, this._retryAfterMs || 0));
+		this._retryAfterMs = 0;
 	} else {
 		this._failCount = 0;
 	}
@@ -452,6 +476,7 @@ Feed.prototype.populate = function(data) {
 		}
 	}
 	var deletedItems = newData.deletedItems;
+    var deletedStateEntries = [];
 
 	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
 		var im = new Image();
@@ -478,10 +503,12 @@ Feed.prototype.populate = function(data) {
 			var deletedState = this._seenStates[guid];
 			if (deletedState) {
 				delete this._seenStates[guid];
-				this.deletedSeenStates.addDeletedState(guid, deletedState);
+				deletedStateEntries.push([guid, deletedState]);
 			}
 		}
 	}
+
+    if (deletedStateEntries.length) this.deletedSeenStates.addDeletedStates(deletedStateEntries);
 
 	this.data = newData;
 	this.itemsSize = newData.itemGuids.length;
@@ -713,30 +740,34 @@ function DeletedSeenStates () {
 		return states;
 	}
 
-	this.addDeletedState = function(guid, state) {
-		if (state > 0) {
+	this.addDeletedStates = function(entries) {
+            var validEntries = (entries || []).filter(function(entry) { return entry && entry.length >= 2 && entry[1] > 0; });
+            if (!validEntries.length) return;
             var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-            if (rust && rust.add_deleted_state_json) {
+            if (rust && rust.add_deleted_states_json) {
                 try {
-                    var added = JSON.parse(rust.add_deleted_state_json(
-                        JSON.stringify(deletedGuids), JSON.stringify(deletedStates),
-                        deletedCount, guid, state
-                    ));
+                    var added = JSON.parse(rust.add_deleted_states_json(JSON.stringify(deletedGuids), JSON.stringify(deletedStates), deletedCount, JSON.stringify(validEntries)));
                     deletedGuids = added.deletedGuids;
                     deletedStates = added.deletedStates;
                     deletedCount = added.deletedCount;
                     return;
                 } catch (error) {
-                    console.warn('[RSS Live Links] Rust deleted-state add fallback:', error);
+                    console.warn('[RSS Live Links] Rust deleted-state batch fallback:', error);
                 }
             }
-			if (!deletedStates[guid]) deletedCount++;
-			deletedGuids.unshift(guid);
-			deletedStates[guid] = state;
-		}
-	}
+            validEntries.forEach(function(entry) {
+                var guid = entry[0], state = entry[1];
+                if (!deletedStates[guid]) deletedCount++;
+                deletedGuids.unshift(guid);
+                deletedStates[guid] = state;
+            });
+        }
+        this.addDeletedState = function(guid, state) { this.addDeletedStates([[guid, state]]); }
 
 	this.trim = function (size) {
+        // 兜底：size 缺失/非法时不裁剪，避免 undefined 参与比较导致条件永假
+        size = Number(size);
+        if (!isFinite(size) || size < 0) return;
         var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
         if (rust && rust.trim_deleted_states_json) {
             try {

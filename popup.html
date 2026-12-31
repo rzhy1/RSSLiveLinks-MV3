@@ -25,6 +25,7 @@
 	* @author  Martin Bartlett
 	-->
 	<head>
+	<meta charset="utf-8">
 		<style>
 div#close_popup {
     position: absolute;
@@ -212,7 +213,7 @@ div#menu a.sound_mute:hover {
 			}
 
 			.feedImage {
-				vertical-align: center;
+				vertical-align: middle;
 				width: 100%;
 			}
 
@@ -249,9 +250,8 @@ div#menu a.sound_mute:hover {
 				overflow: auto;
 				overflow-x: hidden;			
 				margin-bottom: 0px;
-				min-width: 100%
-				max-width: 100%
-				width:100%
+				/* 左侧 16px 缩进 + width:100% 会让内容溢出并被 overflow-x:hidden 裁掉末字 */
+				width: calc(100% - 16px);
 			}
 
 			.feedData, .moreData, .feedDataLong {
@@ -421,7 +421,7 @@ div#menu a.sound_mute:hover {
 				color: red;
 			}
 
-			#msg, {
+			#msg {
 				font-style:italic;
 				white-space: nowrap;
 				color: #88C;
@@ -493,4 +493,5 @@ div#menu a.sound_mute:hover {
 			<div id="msg"></div>
 			<div id="translator" class="hidden"></div>
 		</div>
-	</html>
+	</body>
+</html>

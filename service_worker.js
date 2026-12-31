@@ -145,6 +145,9 @@ async function reinjectContentScript() {
 chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
 	if (request && request.type === 'rssll_action') {
 		applyActionUpdate(request);
+		// 明确回一次响应：offscreen 用 sendMessage 转发 action 更新时会等回调，
+		// 不回响应会让对方每次都收到 “The message port closed before a response was received.”
+		sendResponse({ok: true});
 	} else if (request && request.type === 'rssll_ui') {
 		return handleUiCommand(request, sendResponse);
 	} else if (request && request.type === 'rssll_bookmarks') {
@@ -170,7 +173,10 @@ var decodedIconCache = new Map();
 async function applyActionUpdate(request) {
 	try {
 		var details = request.details;
+		var iconMethod = null;
 		if (request.method === 'setIconImageData') {
+			// chrome.action 没有 setIconImageData，必须落到 setIcon({imageData})
+			iconMethod = 'setIcon';
 			var dataUrl = details.dataUrl;
 			var imageData = decodedIconCache.get(dataUrl);
 			if (!imageData) {
@@ -181,6 +187,7 @@ async function applyActionUpdate(request) {
 				var ctx = cnv.getContext('2d');
 				ctx.drawImage(bmp, 0, 0);
 				imageData = ctx.getImageData(0, 0, bmp.width, bmp.height);
+				if (typeof bmp.close === 'function') bmp.close();
 				if (decodedIconCache.size >= 64) {
 					decodedIconCache.clear();
 				}
@@ -203,8 +210,8 @@ async function applyActionUpdate(request) {
 			}
 			details = {title: title || chrome.i18n.getMessage("extTitle")};
 		}
-		if (typeof chrome.action[request.method] === 'function') {
-			chrome.action[request.method](details, function() {
+		if (typeof chrome.action[request.method] === 'function' || iconMethod) {
+			chrome.action[iconMethod || request.method](details, function() {
 				void chrome.runtime.lastError;
 			});
 		}
@@ -219,20 +226,41 @@ async function applyActionUpdate(request) {
  */
 function handleUiCommand(request, sendResponse) {
 	if (request.cmd === 'openInTab') {
-		chrome.tabs.query({}, function(views) {
+		// 先按 URL 精确查询，避免每次点击都遍历全部标签页；查不到再回退全量扫描
+		const targetUrl = String(request.url || '');
+		const patternUrl = targetUrl.split('#')[0];
+		const respondWith = function (views) {
 			void chrome.runtime.lastError;
-			var i;
-			for (i = 0; i < views.length && views[i].url != request.url; ++i);
-			var done = function(tab) {
+			const done = function (tab) {
 				void chrome.runtime.lastError;
 				sendResponse({tab: tab ? {id: tab.id} : null});
 			};
-			if (i < views.length) {
-				chrome.tabs.update(views[i].id, {active: request.focus}, done);
+			if (views && views.length > 0) {
+				chrome.tabs.update(views[0].id, {active: request.focus}, done);
 			} else {
-				chrome.tabs.create({url: request.url, active: request.focus}, done);
+				chrome.tabs.create({url: targetUrl, active: request.focus}, done);
 			}
-		});
+		};
+		const fullScan = function () {
+			chrome.tabs.query({}, function (views) {
+				void chrome.runtime.lastError;
+				let i;
+				for (i = 0; views && i < views.length && views[i].url != targetUrl; ++i);
+				respondWith((views && i < views.length) ? [views[i]] : null);
+			});
+		};
+		if (/^https?:\/\//i.test(patternUrl) && patternUrl.indexOf('*') === -1) {
+			chrome.tabs.query({url: patternUrl}, function (views) {
+				void chrome.runtime.lastError;
+				if (views && views.length > 0) {
+					respondWith(views);
+				} else {
+					fullScan();
+				}
+			});
+		} else {
+			fullScan();
+		}
 		return true; // respond asynchronously
 	}
 	if (request.cmd === 'resetPopup') {

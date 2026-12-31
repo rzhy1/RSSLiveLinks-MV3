@@ -80,6 +80,8 @@ function deleteBookmarkFolder(feed, doneFunction) {
 			delete folderIds[feed.url];
 			saveFolderIds();
 			delete feedsByFolderId[folderId];
+			delete clearedFolders[folderId];
+			delete delayedUpdates[feed.url];
 			feed.useBookmarkFolder = false;
 			callBookmarks('removeTree', [folderId]);
 		}
@@ -157,6 +159,21 @@ function earlyInitBookmarks() {
 	}
 }
 
+// 初始化结束：放行排队中的书签更新。
+// 首次安装走的是 migrateBookmarks()，不会经过 feedCheckDone()，必须单独调用，
+// 否则 bookmarksInitialized 永远是 false，整轮会话的书签同步都会被丢弃。
+function bookmarkInitFinished() {
+	if (bookmarksInitialized) {
+		return;
+	}
+	bookmarksInitialized = true;
+	for (var url in delayedUpdates) {
+		var duData = delayedUpdates[url];
+		delete delayedUpdates[url];
+		updateBookmarkFolder(duData.feed, duData.doneFunction);
+	}
+}
+
 function initBookmarks() {
 
 	var initChanges = false;
@@ -189,12 +206,7 @@ function initBookmarks() {
 				saveFolderIds();
 				saveOptions();
 			}
-			for (var url in delayedUpdates) {
-				var duData = delayedUpdates[url];
-				delete delayedUpdates[url];
-				updateBookmarkFolder(duData.feed, duData.doneFunction);
-			}
-			bookmarksInitialized = true;
+			bookmarkInitFinished();
 		}
 	};
 
@@ -313,7 +325,7 @@ function internalLoadBookmarkFolder(feed, folder, doneFunction) {
 	var doneData = {toDo: toDo, feed: feed, doneFunction: doneFunction};
 
 	/*
-	 * Function is in background.js
+	 * Function is in utilities.js
 	 */
 	sortFeedItems(feed, items);
 
@@ -351,18 +363,35 @@ function finishedCreateBookmark(newNode, item, doneData, debugString) {
 	finishedBookmarkUpdate(doneData, debugString);
 }	
 
-function createBookmark(parentId, item, index, doneData, debugString) {
+function createBookmark(parentId, item, index, doneData, debugString, afterFunction) {
+	var finish = function() {
+		if (afterFunction) {
+			afterFunction();
+		}
+	};
 	try {
+		// 没有链接或非 http(s) 的条目不能建书签：chrome.bookmarks.create 拿到
+		// url: undefined 时会创建成文件夹而不是书签
+		if (!item || !item.url || !/^https?:\/\//i.test(item.url)) {
+			console.warn("Skipping bookmark for invalid item URL in feed '" + (doneData && doneData.feed ? doneData.feed.name : '') + "'");
+			finishedBookmarkUpdate(doneData, "skip invalid url");
+			finish();
+			return;
+		}
 		var myItem = item;
 		var parms = {parentId: parentId, title: getItemTitle(item), url: item.url};
 		if (index != undefined) {
 			parms.index = index;
 		}
 		callBookmarks('create', [parms],
-			function(newNode) {finishedCreateBookmark(newNode, myItem, doneData, debugString)});
+			function(newNode) {
+				finishedCreateBookmark(newNode, myItem, doneData, debugString);
+				finish();
+			});
 	} catch(e) { 
 		console.error("Error in 'createBookmark' for feed '" + (doneData && doneData.feed ? doneData.feed.name : '') + "': " + e); 
 		finishedBookmarkUpdate(doneData, (debugString ? (debugString + " (error)") : null));
+		finish();
 	}
 }
 
@@ -425,7 +454,7 @@ function performFolderUpdates(doneData, bookmarks) {
 	var toDo = 0;
 
 	/*
-	 * Function is in background.js
+	 * Function is in utilities.js
 	 */
 	sortFeedItems(feed, items);
 
@@ -466,28 +495,41 @@ function performFolderUpdates(doneData, bookmarks) {
                 return;
             }
             var rustFolderId = folderIds[feed.url];
-            rustPlan.actions.forEach(function (action) {
+            // 串行执行：动作里带固定 index，并发发送会打乱顺序或越界
+            var runRustAction = function (actions, position) {
+                if (position >= actions.length) {
+                    return;
+                }
+                var next = function () { runRustAction(actions, position + 1); };
+                var action = actions[position];
                 try {
                     if (action.kind === 'create') {
-                        createBookmark(rustFolderId, items[action.index], action.index, doneData, "create");
+                        createBookmark(rustFolderId, items[action.index], action.index, doneData, "create", next);
                     } else if (action.kind === 'move') {
                         callBookmarks('move', [action.bookmarkId, {parentId: rustFolderId, index: action.index}], function () {
                             finishedBookmarkUpdate(doneData, "move");
+                            next();
                         });
                     } else if (action.kind === 'update') {
                         callBookmarks('update', [action.bookmarkId, {title: action.title}], function () {
                             finishedBookmarkUpdate(doneData, "update");
+                            next();
                         });
                     } else if (action.kind === 'delete') {
                         callBookmarks('remove', [action.bookmarkId], function () {
                             finishedBookmarkUpdate(doneData, "delete");
+                            next();
                         });
+                    } else {
+                        next();
                     }
                 } catch (error) {
                     console.error("Error executing Rust bookmark plan action '" + action.kind + "': " + error);
                     finishedBookmarkUpdate(doneData, action.kind);
+                    next();
                 }
-            });
+            };
+            runRustAction(rustPlan.actions, 0);
             return;
         }
     }
@@ -600,6 +642,7 @@ function migrateBookmarks() {
 		if (foldersToDo <= 0) {
 			console.log("RSS Live Links home folder conversion complete");
 			saveOptions();
+			bookmarkInitFinished();
 		}
 	}
 	
@@ -645,6 +688,11 @@ function migrateBookmarks() {
 		}
 		if (!done) {
 			console.log("RSS Live Links home folder not found - no conversion necessary");
+			// 没有旧文件夹可迁移：初始化到此结束，否则书签更新会一直排队
+			bookmarkInitFinished();
+		} else if (feedInfo.feeds.length === 0) {
+			// 没有订阅就不存在待完成的迁移，直接结束
+			bookmarkInitFinished();
 		}
 	}
 

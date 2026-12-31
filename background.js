@@ -42,6 +42,10 @@ var options = {
 	defaultTimeout: 45,
 	// 允许使用第三方公共 CORS 代理；关闭后只用自建代理，订阅地址不会交给第三方
 	allowThirdPartyProxy: true,
+	// 用户自填的 CORS 代理地址（支持 {url} / %url% 占位符，留空表示不使用）
+	customCorsProxy: "",
+	// GitHub 订阅是否先经 gh-proxy.com 中转（默认开启）
+	useGhProxy: true,
 	unlimitedItems: false,
 	sortItemsByDate: false,
 	showUnseenFirst: false,
@@ -221,6 +225,14 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
 
     for (const candidate of candidates) {
         if (!candidate.url || feedUrlCheck.has(candidate.url)) continue;
+        // 只接受 http(s)：页面可能注入 file:// / javascript: 等候选
+        let candidateParsed;
+        try {
+            candidateParsed = new URL(candidate.url, pageUrl || undefined);
+        } catch (e) {
+            continue;
+        }
+        if (candidateParsed.protocol !== 'http:' && candidateParsed.protocol !== 'https:') continue;
         feedUrlCheck.add(candidate.url);
 
         try {
@@ -402,9 +414,9 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
                 m = content.match(/"title"\s*:\s*"([^"]+)"/);
                 return m ? m[1] : '';
             }
-            // RSS: <channel><title>TEXT</title>  Atom: <feed><title>TEXT</title>
-            m = content.match(/<(?:channel|feed)>(?:(?!<\/?(?:channel|feed)[\s>]).)*?<title>([^<]+)<\/title>/is);
-            if (m) return m[1].trim();
+            // RSS: <channel><title>TEXT</title>  Atom: <feed xmlns=...><title type="text">TEXT</title>
+            m = content.match(/<(?:channel|feed)\b[^>]*>[\s\S]*?<title\b[^>]*>(?:<!\[CDATA\[)?([^<]*?)(?:\]\]>)?<\/title>/i);
+            if (m && m[1].trim()) return m[1].trim();
             // fallback: 任何 <title>...</title>
             m = content.match(/<title>([^<]+)<\/title>/);
             return m ? m[1].trim() : '';
@@ -1029,6 +1041,19 @@ function handleBridgeCall(request, sendResponse) {
 				feed.loadFeed(args[1] || options.defaultTimeout, true);
 			});
 			return false;
+		case 'restartFeeds':
+			var selectedFeeds = (args[0] || []).map(function(url) {
+				var index = feedInfo.feedsByURL[url];
+				return index === undefined ? null : feedInfo.feeds[index];
+			}).filter(Boolean);
+			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
+			selectedFeeds.forEach(function(feed) {
+				// A/B 两组仅改变批量队列顺序；超时、重试、代理回退与并发上限完全共用。
+				feed.updating = false;
+				feed._loadStartedAt = 0;
+				feed.loadFeed(args[1] || options.defaultTimeout, getFeedPriorityScore(feed));
+			});
+			return false;
 		case 'setSeen':
 		case 'setRead':
 		case 'unsetRead':
@@ -1273,6 +1298,12 @@ function loadOptions() {
 	if (typeof setAllowThirdPartyProxy === 'function') {
 		setAllowThirdPartyProxy(options.allowThirdPartyProxy !== false);
 	}
+	if (typeof setCustomCorsProxy === 'function') {
+		setCustomCorsProxy(options.customCorsProxy || "");
+	}
+	if (typeof setGitHubProxyEnabled === 'function') {
+		setGitHubProxyEnabled(options.useGhProxy !== false);
+	}
 }
 
 function loadAndSetSeenStates() {
@@ -1427,7 +1458,7 @@ function mergeConfig(configJSON) {
 	var mods = false
 	var myOptions = {};
 	myOptions.subscriptions = [];
-	myOptions.groups = {};
+	myOptions.groups = options.groups || {};
 	options.subscriptions.forEach( function(feed) {
 		myOptions.subscriptions.push(feed);
 	});
@@ -1470,6 +1501,22 @@ function updateOptions(newOptions) {
 				options[key] = newOptions[key];
 				if (typeof setAllowThirdPartyProxy === 'function') {
 					setAllowThirdPartyProxy(options[key] !== false);
+				}
+				mods = true;
+			}
+		} else if (key == "customCorsProxy") {
+			if ((options[key] || "") != (newOptions[key] || "")) {
+				options[key] = newOptions[key] || "";
+				if (typeof setCustomCorsProxy === 'function') {
+					setCustomCorsProxy(options[key]);
+				}
+				mods = true;
+			}
+		} else if (key == "useGhProxy") {
+			if ((options[key] !== false) != (newOptions[key] !== false)) {
+				options[key] = newOptions[key] !== false;
+				if (typeof setGitHubProxyEnabled === 'function') {
+					setGitHubProxyEnabled(options[key]);
 				}
 				mods = true;
 			}
@@ -1921,12 +1968,13 @@ function autoUpdateFeeds() {
 function updateFeeds() {
 	var feeds = feedInfo.feeds;
 	var now = new Date();
-	for (var i = 0; i < feeds.length; ++i) {
-		var feed = feeds[i];
-		if (!feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime())) {
-			console.warn("Fetching feed \"" + feed.name + "\"");
-			feed.loadFeed(options.defaultTimeout);
-		}
+	var dueFeeds = prioritizeFeedsByHistoricalDuration(feeds.filter(function(feed) {
+		return !feed.updating && (!feed.expire || feed.expire.getTime() < now.getTime());
+	}));
+	for (var i = 0; i < dueFeeds.length; ++i) {
+		var feed = dueFeeds[i];
+		console.warn("Fetching feed \"" + feed.name + "\"");
+		feed.loadFeed(options.defaultTimeout);
 	}
 }
 
@@ -2014,8 +2062,8 @@ function setButtonTitle(upds, errors) {
 	if (goingToZero) {
 		stopAnimateLoop();
 	}
-	if (goingToNonZero || animatedIconPath != gfx.src) {
-		animatedIconPath = gfx.src;
+	if (goingToNonZero || animatedIconPath != gfx.getAttribute('src')) {
+		animatedIconPath = gfx.getAttribute('src');
 		animFrameCache = {}; // 图标换了，缓存帧作废
 		if (badgeCount > 0)
 			startAnimate();

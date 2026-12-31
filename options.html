@@ -1,5 +1,6 @@
 <html>
 	<head>
+	<meta charset="utf-8">
 	<!--
 	* RSS Live Links - an RSS "live bookmark" extension for Google Chrome
 	*
@@ -114,6 +115,13 @@
 				width: 40px;
 				max-width:40px;
 				vertical-align: middle;
+			}
+
+			/* 自定义 CORS 代理地址输入框 */
+			.text-cors-proxy {
+				padding: 1px 2px;
+				width: 260px;
+				max-width: 260px;
 			}
 
 			.fancy {
@@ -517,7 +525,7 @@
 				<div id="link-container">
 					<a id="configExport" class="link" draggable="true" href="#"></a>
 					<a id="opmlExport"   class="link" draggable="true" href="#"></a>
-					<div class="link" id="importConfig"><span id="importConfigText"></span><span id="importConfigInput"><input type="file" id="fileImport"/></span></div>
+					<div class="link" id="importConfig"><span id="importConfigText"></span><span id="importConfigInput"><input type="file" id="fileImport" accept=".json,.opml,.xml,.txt"/></span></div>
 				</div>
 				<div id="save-container">
 					<div id="saveButtonHelp" class="link">
@@ -540,8 +548,8 @@
 								<tr class="option item" id="popupHeightHelp">
 									<td class="option label-cell"><label for="popUpHeight" id="popUpHeightLabel" class="option label range-label"></label></td>
 									<td>	
-										<input type="range" min="400" max="1000" step="1" id="popUpHeight"/>
-										<input class="text-numeric range-value" id="popUpHeight_text" type="text" maxlength="3"/>
+										<input type="range" min="400" max="600" step="1" id="popUpHeight"/>
+										<input class="text-numeric range-value" id="popUpHeight_text" type="text" maxlength="4"/>
 									</td>
 								</tr>
 								<tr class="option item" id="popupWidthHelp">
@@ -629,7 +637,7 @@
 								<input type="checkbox" id="focusFirstTab">
 								<label for="focusFirstTab" id="focusFirstTabLabel" class="option label checkbox"></label>
 							</div>
-						<td>
+						</td>
 					</tr>
 				</table>
 			</div>
@@ -780,7 +788,7 @@
 									</td>
 								</tr>
 								<tr class="option item">
-									<td class="option label-cell"><span class="option label bold" id="errorLabel"></span>
+									<td class="option label-cell"><span class="option label bold" id="errorLabel"></span></td>
 									<td class="option value-cell">
 										<label for="errorFeedTitle_default" class="option label sub" id="errorDefaultLabel"></label>
 										<input type="checkbox" class="defaultFontOptions" id="errorFeedTitle_default"/>
@@ -1004,6 +1012,14 @@
 									<td class="option label-cell"><label for="allowThirdPartyProxy" id="allowThirdPartyProxyLabel" class="option label text"></label></td>
 									<td class="option value-cell"><input type="checkbox" id="allowThirdPartyProxy"></td>
 								</tr>
+								<tr class="option item" id="customCorsProxyHelp">
+									<td class="option label-cell"><label for="customCorsProxy" id="customCorsProxyLabel" class="option label text"></label></td>
+									<td class="option value-cell"><input class="text-cors-proxy" type="text" id="customCorsProxy"/></td>
+								</tr>
+								<tr class="option item" id="useGhProxyHelp">
+									<td class="option label-cell"><label for="useGhProxy" id="useGhProxyLabel" class="option label text"></label></td>
+									<td class="option value-cell"><input type="checkbox" id="useGhProxy"></td>
+								</tr>
 							</table>
 
 						</td>
@@ -1028,7 +1044,7 @@
 						</td>
 					</tr>
 				</table>
-				<table class="option group">
+				<table class="option group" style="display:none">
 					<tr>
 						<td class="option group-name" id="advancedOptionsHeader"></td>
 						<td class="option group-content">
@@ -1144,7 +1160,7 @@
 						</select>
 					</div>
 					<div class="row" id="feedNetworkTimeoutHelp">
-						<label id="feedNetworkTimeoutLabel" class="contentLabel"></label>
+						<label id="feedNetworkTimeoutLabel" class="contentLabel" for="feedNetworkTimeout"></label>
 						<input class="text-numeric" type="text" id="feedNetworkTimeout" maxlength="3">
 					</div>
 
@@ -1154,7 +1170,7 @@
 					</div>
 
 					<div id="changesUnseenHelp" class="row">
-						<label id="changesUnseenLabel" class="contentLabel"></label>
+						<label id="changesUnseenLabel" class="contentLabel" for="changesUnseen"></label>
 						<input type="checkbox" id="changesUnseen">
 					</div>
 					<div id="autoopenNewHelp" class="row">

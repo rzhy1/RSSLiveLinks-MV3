@@ -50,7 +50,7 @@ function runUpdate(id, data) {
 		stats: feed.stats,
 		faviconURL: feed.faviconURL
 	};
-	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy, !!data.priority);
+	xmlHttpRequestManager.runRequest(data.url, data, handleResponse, handleError, data.timeout, !!data.preferProxy, data.priority || 0);
 };
 
 function endUpdate (data, changed) {
@@ -58,6 +58,7 @@ function endUpdate (data, changed) {
 	response.changed = changed;
 	// 回传本次请求是否经代理，供主线程维护按订阅的代理偏好
 	response.usedProxy = !!data.usedProxy;
+	response.retryAfterMs = data.retryAfterMs || 0;
 	response.requestGeneration = data.requestGeneration;
 	if (data.testing) {
 		var feed = data.testing.feed;
@@ -105,6 +106,15 @@ function handleResponseWithRust(data, txt, rust) {
             handleResponseLegacy(data, null, txt);
             return;
         }
+        // Retry recognized-but-empty parses before changing the source hash or
+        // treating all previously stored items as deleted.
+        if ((!Array.isArray(parsed.items) || parsed.items.length === 0)
+            && typeof rust.detect_content_format_wasm === 'function'
+            && rust.detect_content_format_wasm(cleaned) !== 'unknown') {
+            console.warn('[RSS Live Links] Rust parser returned no items for a recognized feed; retrying with the legacy parser.');
+            handleResponseLegacy(data, null, txt);
+            return;
+        }
         if (!hasContentChanged(data, cleaned, null)) {
             endUpdate(data, false);
             return;
@@ -124,7 +134,8 @@ function handleResponseWithRust(data, txt, rust) {
                 : (responseFeed.pubDate || new Date());
             return item;
         });
-        endUpdate(data, processItems(data, newItems));
+        var changed = processItems(data, newItems);
+        endUpdate(data, changed);
     } catch (error) {
         var stack = error.stack ? error.stack.split(String.fromCharCode(10)).slice(0, 5).join(String.fromCharCode(10)) : 'No stack trace';
         data.response.error = 'Feed processing error: ' + error.message + String.fromCharCode(10) + stack;
@@ -274,7 +285,8 @@ function populateFromXML (data, doc, txt, txtHash) {
 	responseFeed.ttl = parseInt(ttlContent, 10) || 0;
 	var items = doc.querySelectorAll('item, entry');
 	var newItems = Array.from(items).map(itemXML => getFeedItemFromXML(itemXML, data));
-	return processItems(data, newItems);
+	var changed = processItems(data, newItems);
+	return changed;
 }
 
 function populateFromJSON(data, jsonData, txt, txtHash) {
@@ -358,44 +370,19 @@ function contentFingerprint(item) {
 }
 
 function processItems(data, newItems) {
-    var response = data.response;
-    var feed = data.feed;
-    var responseFeed = response.feed;
-    var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
-    if (rust && typeof rust.diff_items_json === 'function') {
-        var rustDiff = JSON.parse(rust.diff_items_json(
-            JSON.stringify(feed.itemGuids || []),
-            JSON.stringify(feed.itemsByGuid || {}),
-            JSON.stringify(newItems || []),
-            Number(responseFeed.updateCycleId) || 0
-        ));
-        responseFeed.updateCycleId = rustDiff.updateCycleId;
-        responseFeed.stats = rustDiff.stats;
-        if (rustDiff.changed) {
-            responseFeed.itemsByGuid = rustDiff.itemsByGuid;
-            // Preserve the in-memory Date contract expected by sortFeedItems and UI code.
-            Object.keys(responseFeed.itemsByGuid).forEach(function (guid) {
-                var item = responseFeed.itemsByGuid[guid];
-                if (item && item.pubDate) item.pubDate = createDate(item.pubDate);
-            });
-            responseFeed.itemGuids = rustDiff.itemGuids;
-            responseFeed.deletedItems = rustDiff.deletedItems;
-        } else {
-            response.metadataChanged = true;
-        }
-        return !!rustDiff.changed;
-    }
-    responseFeed.updateCycleId++;
+	var response = data.response;
+	var feed = data.feed;
+	var responseFeed = response.feed;
+	responseFeed.updateCycleId++;
 
 	var newItemGuids = [];
 	var newItemsByGuid = {};
 	var additions = 0, deletions = 0, mods = 0, moves = 0;
 
-	newItems.forEach(newItem => {
+	(newItems || []).forEach(function(newItem) {
 		if (!newItem.guid) return;
 		if (newItemsByGuid[newItem.guid]) {
 			// 第一条保留原始 GUID；后续同 GUID 条目按内容指纹区分。
-			// 先与原始 GUID 对应的首条内容比较，避免首条内容再次出现时被重复插入。
 			var fingerprint = contentFingerprint(newItem);
 			if (contentFingerprint(newItemsByGuid[newItem.guid]) === fingerprint) return;
 			var discriminatedGuid = newItem.guid + '#' + fingerprint;
@@ -409,36 +396,32 @@ function processItems(data, newItems) {
 				newItem.modified = true;
 			}
 		} else {
-			++additions;
+			additions++;
 			newItem.added = true;
 		}
 		newItemGuids.push(newItem.guid);
 		newItemsByGuid[newItem.guid] = newItem;
 	});
 
-    var newGuidsSet = new Set(newItemGuids);
-    var newDeletedItems = [];
-	feed.itemGuids.forEach(oldGuid => {
+	var newGuidsSet = new Set(newItemGuids);
+	var newDeletedItems = [];
+	(feed.itemGuids || []).forEach(function(oldGuid) {
 		if (!newGuidsSet.has(oldGuid)) {
 			deletions++;
 			newDeletedItems.push(oldGuid);
 		}
 	});
 
-    // 为了稳定性和简化，不检测条目的“移动”(moves)。
-    moves = 0;
-
-	var changed = (additions > 0 || deletions > 0 || mods > 0);
+	// 与原版一致：不计算条目移动；只有内容/增删变化才替换条目集合。
+	moves = 0;
+	var changed = additions > 0 || deletions > 0 || mods > 0;
 	if (changed) {
 		responseFeed.itemsByGuid = newItemsByGuid;
 		responseFeed.itemGuids = newItemGuids;
 		responseFeed.deletedItems = newDeletedItems;
 	} else {
-		// 条目未变，但能走到这里说明 Feed 原始文本已变（txtHash 不同）。
-		// 标记为“仅元数据变化”，让主线程提交标题 / 主页 / TTL / 哈希，
-		// 否则这些元数据会随 changed === false 一起被丢弃。
 		response.metadataChanged = true;
 	}
-	responseFeed.stats = {additions, deletions, moves, mods};
+	responseFeed.stats = {additions: additions, deletions: deletions, moves: moves, mods: mods};
 	return changed;
 }

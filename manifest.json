@@ -3,7 +3,7 @@
    "manifest_version": 3,
 
    "name": "__MSG_extName__",
-   "version": "1.9.5.3",
+   "version": "1.9.5.16",
    "minimum_chrome_version": "109",
    "default_locale": "en",
 
@@ -20,7 +20,11 @@
    },
 
    "action": {
-      "default_icon": "img/rssll_19x19.png",
+      "default_icon": {
+         "16": "img/rssll_16x16.png",
+         "19": "img/rssll_19x19.png",
+         "32": "img/rssll_32x32.png"
+      },
       "default_popup": "popup.html",
       "default_title": "__MSG_extTitle__"
    },
@@ -41,8 +45,8 @@
    ],
 
    "host_permissions": [
-      "http://*/",
-      "https://*/"
+      "http://*/*",
+      "https://*/*"
    ],
 
    "content_security_policy": {

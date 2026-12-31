@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "klick: Markera alla flöden som sedda\nalt-shift-klick: Markera alla flöden som lästa"
+      "message": "klick: Markera alla flöden som sedda\nskift-klick: Markera alla flöden som lästa"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -13,7 +13,7 @@
    },
    "available_feeds_tooltip": {
       "description": "Tooltip on icon of Available Feeds section",
-      "message": "Lista över tillgängliga flöden i öppna flikar. Klicka för att lägga till.\nunsubscribed: $unsubscribed$, subscribed: $subscribed$",
+      "message": "Lista över tillgängliga flöden i öppna flikar. Klicka för att lägga till.\nej prenumererade: $unsubscribed$, prenumererade: $subscribed$",
       "placeholders": {
          "subscribed": {
             "content": "$2",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -90,7 +90,7 @@
    },
    "feed_tooltip_ttl": {
       "description": "TTL tooltip on a feed icon",
-      "message": "Flödets varaktighet: $parm$ minutes",
+      "message": "Flödets varaktighet: $parm$ minuter",
       "placeholders": {
          "parm": {
             "content": "$1"
@@ -469,7 +469,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Vill du\u003Cul>\u003Cli>\u003Cspan class=\"strong\">SAMMANFOGA\u003C/span> den importerade konfigurationen med den existerande konfigurationen, \u003Cspan class=\"emphasis\">eller\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">ERSÄTTA\u003C/span>\tden existerande konfigurationen med den importerade?\u003C/li>\u003C/ul>"
+      "message": "Vill du<ul><li><span class=\"strong\">SAMMANFOGA</span> den importerade konfigurationen med den existerande konfigurationen, <span class=\"emphasis\">eller</span></li><li><span class=\"strong\">ERSÄTTA</span>\tden existerande konfigurationen med den importerade?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -779,7 +779,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Du har just installerat eller uppgraderat till,\u003Cbr>RSS Live Links version $version$.\u003Cbr>Klicka här för att se versionsinformationen.\u003Cbr>Nu kan du stödja utvecklingen av RSS Live Links genom att skänka pengar via inställningssidan.",
+      "message": "Du har just installerat eller uppgraderat till,<br>RSS Live Links version $version$.<br>Klicka här för att se versionsinformationen.<br>Nu kan du stödja utvecklingen av RSS Live Links genom att skänka pengar via inställningssidan.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -791,6 +791,18 @@
       "message": "Tillåt tredjeparts-CORS-proxys"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "Om direkt åtkomst misslyckas skickas flödets URL till den offentliga proxyn api.allorigins.win. Stäng av för att inte använda någon proxy."
+      "message": "Om direkt åtkomst misslyckas skickas flödets URL till den offentliga proxyn api.allorigins.win. Stäng av för att inte använda några offentliga CORS-proxyer (GitHub-flöden går fortfarande via gh-proxy.com)."
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "Egen CORS-proxy"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "Valfritt. Används före de inbyggda publika proxyservrarna när en direktbegäran misslyckas. {url} eller %url% står för flödets URL (t.ex. https://my-proxy.example.com/raw?url={url}); utan platshållare läggs den kodade URL:en till i slutet. Lämna tomt för att inaktivera."
+   },
+   "opt_useGhProxyLabel": {
+      "message": "Dirigera GitHub-flöden via gh-proxy.com"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "När detta är aktiverat provas flöden på github.com, *.github.io och *githubusercontent.com i ordningen gh-proxy.com -> direkt -> CORS-proxy (tre försök). Inaktivera för att använda den vanliga vägen direkt -> CORS-proxy."
    }
 }

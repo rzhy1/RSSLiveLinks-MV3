@@ -112,11 +112,22 @@
         }
 
         // ============================================================
-        // 【第二层：body.textContent 检测】Edge/Chrome XML viewer 包装场景
-        // 无论浏览器用什么方式显示 feed，真正的内容一定会出现在
-        // body.textContent 里（要么是原始 XML，要么是渲染后的文本）
+        // 【第二层：text/html 早返回 + 轻量嗅探】
+        // 先判内容类型，避免对每个普通网页展开整棵 body.textContent（大页面开销明显）。
+        // 例外：XML 被浏览器当 HTML 显示时会包在 <pre> 里，只取前 4KB。
         // ============================================================
-        const bodyText = (document.body?.textContent || '').trim();
+        const contentType = (document.contentType || '').toLowerCase();
+        let bodyText = '';
+        if (contentType.includes('text/html')) {
+            const xmlViewer = (document.body && document.body.firstElementChild &&
+                document.body.firstElementChild.tagName === 'PRE') ? document.body.firstElementChild : null;
+            if (!xmlViewer) {
+                return false;
+            }
+            bodyText = (xmlViewer.textContent || '').slice(0, 4096).trim();
+        } else {
+            bodyText = (document.body?.textContent || '').trim();
+        }
         if (bodyText) {
             // XML feed：文本开头就是 feed 根元素或 XML 声明
             if (/^(?:<\?xml\s|<rss[\s>]|<feed[\s>])/i.test(bodyText)) {
@@ -140,14 +151,8 @@
         }
 
         // ============================================================
-        // 【第三层：text/html 早返回】HTML 页面本身绝不是 feed 文档
-        // （GitHub、博客、论坛等，它们要靠 scanLinks 找 <link rel=alternate>）
-        // 但上面两层已经检查了 DOM 和 body 文本，这里不会误伤
+        // 【第三层：HTML 页面已在上方早返回，这里只处理非 HTML 文档】
         // ============================================================
-        const contentType = (document.contentType || '').toLowerCase();
-        if (contentType.includes('text/html')) {
-            return false;
-        }
 
         // ============================================================
         // 【兜底层】非 text/html 但以上都没命中的少见场景

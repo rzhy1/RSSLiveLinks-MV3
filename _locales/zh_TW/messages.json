@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "按一下: 標記所有更新項為已檢視;\nAlt+Shift+按一下: 標記所有更新項為已閱讀."
+      "message": "按一下: 標記所有項目為已檢視\nShift+按一下: 標記所有項目為已閱讀"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -252,7 +252,7 @@
    },
    "open_tooltip": {
       "description": "Tooltip on Open link",
-      "message": "按一下: 在新標籤中開啟未檢視源\nShift+按一下: 在新標籤中開啟未閱讀源\nAlt+按一下: 在新標籤中開啟所有源"
+      "message": "點擊: 在新分頁中開啟未查看項目\nShift+點擊: 在新分頁中開啟未讀項目\nAlt+點擊: 在新分頁中開啟全部項目"
    },
    "opt_addButton": {
       "message": "新增"
@@ -288,7 +288,7 @@
       "message": "如果某篇內容的原文發生變更,則重新將該條內容標記為未檢視."
    },
    "opt_changesUnseenLabel": {
-      "message": "當內容更新時重新標記為未檢視:"
+      "message": "當內容更新時重新標記為未檢視"
    },
    "opt_clearConfig": {
       "message": "清除"
@@ -306,10 +306,10 @@
       "message": "預設:"
    },
    "opt_defaultTimeoutHelp": {
-      "message": "預設延遲時間, 單位為秒, 定義至更新內容的網路請求."
+      "message": "預設逾時時間，單位為秒，用於請求訂閱資料的網路請求"
    },
    "opt_defaultTimeoutLabel": {
-      "message": "預設延時"
+      "message": "預設逾時"
    },
    "opt_defaultTtlHelp": {
       "message": "預設TTL（報文生存時間）值 ,定義至基於TTL值重新整理的更新源."
@@ -354,7 +354,7 @@
       "message": "設定源標題的字型和字號, 以及標記不同閱讀狀態所使用的字型和色彩"
    },
    "opt_feedGroupSelectLabel": {
-      "message": "組:"
+      "message": "組"
    },
    "opt_feedModHeader": {
       "message": "編輯更新源內容"
@@ -363,13 +363,13 @@
       "message": "儲存"
    },
    "opt_feedNameLabel": {
-      "message": "名稱:"
+      "message": "名稱"
    },
    "opt_feedNetworkTimeoutHelp": {
-      "message": "延時, 以秒為單位, 定義至源更新時間的網路請求.\n 當值為0時使用預設設定 ."
+      "message": "逾時，以秒為單位，用於請求該來源資料的網路請求。填 0 使用預設值。"
    },
    "opt_feedNetworkTimeoutLabel": {
-      "message": "網路請求延時:"
+      "message": "網路請求延時"
    },
    "opt_feedNoGroupOption": {
       "message": "無"
@@ -378,10 +378,10 @@
       "message": "每次更新源內容所間隔的分鐘數.\n選中 'TTL' 以使用TTL標籤中所定義的時間值."
    },
    "opt_feedRefreshTimeLabel": {
-      "message": "更新頻率:"
+      "message": "更新頻率"
    },
    "opt_feedUrlLabel": {
-      "message": "來源位址:"
+      "message": "來源位址"
    },
    "opt_focusFirstTabHelp": {
       "message": "關閉浮動視窗後,切換到從浮動視窗開啟的首個標籤頁上."
@@ -421,7 +421,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "你可以 \u003Cul>\u003Cli>\u003Cspan class=\"strong\">追加\u003C/span> 新設定到當前設定中(原有設定仍會被保留), \u003Cspan class=\"emphasis\">或\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">取代\u003C/span>\t原有設定為新設定(原有設定將會被移除)\u003C/li>\u003C/ul>"
+      "message": "你可以 <ul><li><span class=\"strong\">追加</span> 新設定到當前設定中(原有設定仍會被保留), <span class=\"emphasis\">或</span></li><li><span class=\"strong\">取代</span>\t原有設定為新設定(原有設定將會被移除)</li></ul>"
    },
    "opt_importMergeButton": {
       "message": "追加"
@@ -439,7 +439,7 @@
       "message": "設定內容標題的字型和字號, 以及標記不同閱讀狀態所使用的字型和色彩"
    },
    "opt_maintainBadgeHelp": {
-      "message": "在重新整理源的內容時顯示按鈕動畫效果"
+      "message": "是否在工具列按鈕上顯示並維護提示來源更新的未讀徽章"
    },
    "opt_maintainBadgeLabel": {
       "message": "開啟更新提示"
@@ -598,7 +598,7 @@
       "message": "按一下以重新整理可訂閱源清單"
    },
    "opt_useAvailableIconHelp": {
-      "message": "當頁面上有未訂閱的可用更新源, 顯示按鈕動畫效果"
+      "message": "發現未訂閱的可用來源時，使用另一種按鈕圖示"
    },
    "opt_useAvailableIconLabel": {
       "message": "開啟 '可訂閱' 圖示"
@@ -616,7 +616,7 @@
       "message": "顯示源分組"
    },
    "opt_weightLabel": {
-      "message": "字型:"
+      "message": "粗細:"
    },
    "reload_all_tooltip": {
       "description": "Tooltip on 'reload all' tool",
@@ -674,7 +674,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "你已經安裝, 或更新,\u003Cbr>RSS Live Links 版本 $version$.\u003Cbr>按此處閱讀更新日誌.",
+      "message": "你已經安裝, 或更新,<br>RSS Live Links 版本 $version$.<br>按此處閱讀更新日誌.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -713,13 +713,13 @@
       "message": "字型選項"
    },
    "opt_getConfigHelp": {
-      "message": "點擊或拖曳，將設定匯出為檔案"
+      "message": "點擊或拖曳，將你的設定匯出為檔案"
    },
    "opt_getOPML": {
       "message": "取得 OPML 用於匯出"
    },
    "opt_getOPMLHelp": {
-      "message": "點擊或拖曳，將訂閱匯出為 OPML 檔案"
+      "message": "點擊或拖曳，將你的訂閱匯出為 OPML 檔案"
    },
    "opt_importConfig": {
       "message": "匯入設定或 OPML"
@@ -758,10 +758,10 @@
       "message": "預設條目排序準則"
    },
    "opt_subsAndGroupsHeader": {
-      "message": "訂閱與群組"
+      "message": "訂閱與分組"
    },
    "opt_useWebWorkerHelp": {
-      "message": "在背景執行緒執行更新。這可能改善彈出視窗的反應速度（尤其是超過約 30 個訂閱時），但會讓 RSS Live Links 的記憶體用量增加約三倍。"
+      "message": "在背景執行緒執行更新。這可能提高彈出視窗的回應速度（尤其是當你訂閱超過約 30 個來源時），但會使 RSS Live Links 的記憶體佔用增加約 3 倍。"
    },
    "opt_useWebWorkerLabel": {
       "message": "在背景執行緒執行更新（需重新啟動）"
@@ -770,6 +770,18 @@
       "message": "允許第三方 CORS Proxy"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "直連失敗時會把訂閱位址傳送給公共 Proxy api.allorigins.win。關閉後不再使用任何 Proxy，只走直連。"
+      "message": "直連失敗時會把訂閱位址傳送給公共 Proxy api.allorigins.win。關閉後不再使用公共 CORS Proxy（GitHub 訂閱仍會經 gh-proxy.com 中轉）。"
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "自訂 CORS Proxy"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "選填。直連失敗時優先使用此 Proxy。以 {url} 或 %url% 代表訂閱位址（例如 https://my-proxy.example.com/raw?url={url}）；未寫佔位符時，編碼後的訂閱位址會直接接在尾端。留空表示不使用。"
+   },
+   "opt_useGhProxyLabel": {
+      "message": "GitHub 訂閱經 gh-proxy.com 中轉"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "開啟時，github.com、*.github.io、*githubusercontent.com 上的訂閱依 gh-proxy.com → 直連 → CORS Proxy 的順序嘗試（共三次）；關閉後與一般訂閱相同，走直連 → CORS Proxy。"
    }
 }

@@ -40,7 +40,7 @@ function checkBrowserIcon(force) {
 	var needUpdate = force;
 	if (options.useAvailableIcon) {
 		var unsubscribed = false;
-		for (url in window.tabFeedsByURL) {
+		for (var url in window.tabFeedsByURL) {
 			if (feedInfo.feedsByURL[url] == undefined) {
 				unsubscribed = true;
 			}
@@ -51,7 +51,8 @@ function checkBrowserIcon(force) {
 			unsubscribedIcon = unsubscribed;
 		}
 	} else {
-		if (gfx.src != "img/rssll_19x19.png") {
+		// gfx.src 是完整的 chrome-extension:// URL，和相对路径永远不相等
+		if (gfx.getAttribute('src') != "img/rssll_19x19.png") {
 			gfx.src = "img/rssll_19x19.png";
 			needUpdate = true;
 		}

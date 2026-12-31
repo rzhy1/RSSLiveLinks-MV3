@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "单击: 标记所有更新项为已查看;\nAlt+Shift+单击: 标记所有更新项为已阅读."
+      "message": "单击: 标记所有条目为已查看\nShift+单击: 标记所有条目为已阅读"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -252,7 +252,7 @@
    },
    "open_tooltip": {
       "description": "Tooltip on Open link",
-      "message": "单击: 在新选项卡中打开未查看源\nShift+单击: 在新选项卡中打开未阅读源\nAlt+单击: 在新选项卡中打开所有源"
+      "message": "单击: 在新标签页中打开未查看条目\nShift+单击: 在新标签页中打开未读条目\nAlt+单击: 在新标签页中打开全部条目"
    },
    "opt_addButton": {
       "message": "添加"
@@ -304,7 +304,7 @@
       "message": "如果某篇内容的原文发生更改,则重新将该条内容标记为未查看."
    },
    "opt_changesUnseenLabel": {
-      "message": "当内容更新时重新标记为未查看:"
+      "message": "当内容更新时重新标记为未查看"
    },
    "opt_clearConfig": {
       "message": "清除"
@@ -322,10 +322,10 @@
       "message": "默认:"
    },
    "opt_defaultTimeoutHelp": {
-      "message": "默认延迟时间, 单位为秒, 定义至更新内容的网络请求."
+      "message": "默认超时时间，单位为秒，用于请求订阅数据的网络请求"
    },
    "opt_defaultTimeoutLabel": {
-      "message": "默认延时"
+      "message": "默认超时"
    },
    "opt_defaultTtlHelp": {
       "message": "默认TTL（报文生存时间）值 ,定义至基于TTL值刷新的更新源."
@@ -370,7 +370,7 @@
       "message": "设置源标题的字体和字号, 以及标记不同阅读状态所使用的字体和颜色"
    },
    "opt_feedGroupSelectLabel": {
-      "message": "组:"
+      "message": "组"
    },
    "opt_feedModHeader": {
       "message": "编辑更新源属性"
@@ -379,13 +379,13 @@
       "message": "保存"
    },
    "opt_feedNameLabel": {
-      "message": "名称:"
+      "message": "名称"
    },
    "opt_feedNetworkTimeoutHelp": {
-      "message": "延时, 以秒为单位, 定义至源更新时间的网络请求.\n 当值为0时使用默认设置 ."
+      "message": "超时，以秒为单位，用于请求该源数据的网络请求。填 0 使用默认值。"
    },
    "opt_feedNetworkTimeoutLabel": {
-      "message": "网络请求延时:"
+      "message": "网络请求延时"
    },
    "opt_feedNoGroupOption": {
       "message": "无"
@@ -394,7 +394,7 @@
       "message": "每次更新源内容所间隔的分钟数.\n选中 'TTL' 以使用TTL标签中所定义的时间值."
    },
    "opt_feedRefreshTimeLabel": {
-      "message": "更新频率:"
+      "message": "更新频率"
    },
    "opt_feedSortItemsHelp": {
       "description": "Help on sort items option",
@@ -405,7 +405,7 @@
       "message": "信息的排序标准"
    },
    "opt_feedUrlLabel": {
-      "message": "源地址:"
+      "message": "源地址"
    },
    "opt_focusFirstTabHelp": {
       "message": "关闭浮动窗口后,切换到从浮动窗口打开的首个标签页上."
@@ -428,11 +428,11 @@
    },
    "opt_getConfigHelp": {
       "description": "Help on config export button",
-      "message": "单击或拖动，将你的配置导入一个文件夹"
+      "message": "单击或拖动，将你的配置导出为文件"
    },
    "opt_getOPMLHelp": {
       "description": "Help on OPML export button",
-      "message": "单击或拖动， 将你的订阅作为OPML导入一个文件夹"
+      "message": "单击或拖动，将你的订阅导出为 OPML 文件"
    },
    "opt_groupsButtonHelp": {
       "message": "删除组,\n更改组名,\n更改组顺序"
@@ -457,7 +457,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "你可以 \u003Cul>\u003Cli>\u003Cspan class=\"strong\">追加\u003C/span> 新设置到当前设置中(原有设置仍会被保留), \u003Cspan class=\"emphasis\">或\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">替换\u003C/span>\t原有设置为新设置(原有设置将会被删除)\u003C/li>\u003C/ul>"
+      "message": "你可以 <ul><li><span class=\"strong\">追加</span> 新设置到当前设置中(原有设置仍会被保留), <span class=\"emphasis\">或</span></li><li><span class=\"strong\">替换</span>\t原有设置为新设置(原有设置将会被删除)</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -483,7 +483,7 @@
       "message": "设置内容标题的字体和字号, 以及标记不同阅读状态所使用的字体和颜色"
    },
    "opt_maintainBadgeHelp": {
-      "message": "在刷新源的内容时显示按钮动画效果"
+      "message": "是否在工具栏按钮上显示并维护提示源更新的未读徽章"
    },
    "opt_maintainBadgeLabel": {
       "message": "开启更新提示"
@@ -558,7 +558,7 @@
    },
    "opt_popupBehaviourHeader": {
       "description": "Popup behaviour section header",
-      "message": "弹出习性"
+      "message": "弹窗行为"
    },
    "opt_popupContentHeader": {
       "description": "Popup content section header",
@@ -620,7 +620,7 @@
    },
    "opt_subsAndGroupsHeader": {
       "description": "Subscriptions and Groups header",
-      "message": "订阅与群"
+      "message": "订阅与分组"
    },
    "opt_subsButtonHelp": {
       "message": "删除选定的源, \n编辑选定的源,\n更改源的显示顺序"
@@ -674,7 +674,7 @@
       "message": "单击以刷新可订阅源列表"
    },
    "opt_useAvailableIconHelp": {
-      "message": "当页面上有未订阅的可用更新源, 显示按钮动画效果"
+      "message": "发现未订阅的可用源时，使用另一种按钮图标"
    },
    "opt_useAvailableIconLabel": {
       "message": "开启 '可订阅' 图标"
@@ -693,14 +693,14 @@
    },
    "opt_useWebWorkerHelp": {
       "description": "Help on use-web-worker option",
-      "message": "在后台线程执行更新。这可能会提高弹出响应（尤其是如果你有超过约30个信息），但是会使RSS即时连 接的使用内存增加3倍。"
+      "message": "在后台线程执行更新。这可能提高弹窗响应速度（尤其是当你订阅超过约 30 个源时），但会使 RSS Live Links 的内存占用增加约 3 倍。"
    },
    "opt_useWebWorkerLabel": {
       "description": "Label on use-web-worker option",
       "message": "在后台线程执行更新（需要重新启动）"
    },
    "opt_weightLabel": {
-      "message": "字型:"
+      "message": "粗细:"
    },
    "reload_all_tooltip": {
       "description": "Tooltip on 'reload all' tool",
@@ -758,7 +758,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "你已经安装, 或更新,\u003Cbr>RSS Live Links 版本 $version$.\u003Cbr>点击此处阅读更新日志.",
+      "message": "你已经安装, 或更新,<br>RSS Live Links 版本 $version$.<br>点击此处阅读更新日志.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -791,6 +791,18 @@
       "message": "允许第三方 CORS 代理"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "直连失败时会把订阅地址发送给公共代理 api.allorigins.win。关闭后不再使用任何代理，只走直连。"
+      "message": "直连失败时会把订阅地址发送给公共代理 api.allorigins.win。关闭后不再使用公共 CORS 代理（GitHub 订阅仍会经 gh-proxy.com 中转）。"
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "自定义 CORS 代理"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "可选。直连失败时优先使用该代理。用 {url} 或 %url% 表示订阅地址（例如 https://my-proxy.example.com/raw?url={url}）；不写占位符时，编码后的订阅地址会直接拼在末尾。留空表示不使用。"
+   },
+   "opt_useGhProxyLabel": {
+      "message": "GitHub 订阅经 gh-proxy.com 中转"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "开启时，github.com、*.github.io、*githubusercontent.com 上的订阅按 gh-proxy.com → 直连 → CORS 代理 的顺序尝试（共三次）；关闭后与普通订阅一致，走直连 → CORS 代理。"
    }
 }

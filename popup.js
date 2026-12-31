@@ -205,6 +205,10 @@ function main() {
 	}
 
 	feeds = groupedFeeds.concat(ungroupedFeeds);
+	// concat 生成的是新数组：必须把 feedInfo 的引用与索引同步过来，
+	// 否则后台推送的 feedSync 会更新旧数组/错位下标
+	feedInfo.feeds = feeds;
+	feedInfo.feedsByURL = feedPositions;
 
 	for (var j = nextFeedPos, feedsLen = feeds.length; j < feedsLen; ++j) {
 		var feedToAdd = feeds[j];
@@ -356,6 +360,22 @@ function setAvailableTitle() {
 	availableIconBox.title=chrome.i18n.getMessage("available_feeds_tooltip", [""+unsub, ""+sub]); 
 }
 
+var groupFolderIcon = "img/folder.svg";
+var groupFolderOpenIcon = "img/folder_open.svg";
+
+function setGroupIcon(groupLink, expanded) {
+	if (!groupLink || !groupLink.iconBox) {
+		return;
+	}
+	var iconImg = groupLink.iconBox.firstChild;
+	if (iconImg && iconImg.tagName === "IMG") {
+		var iconSrc = expanded ? groupFolderOpenIcon : groupFolderIcon;
+		if (iconImg.getAttribute("src") !== iconSrc) {
+			iconImg.src = iconSrc;
+		}
+	}
+}
+
 function createGroupDiv(group, pos) {
 	var groupDiv = document.createElement("div");
 	groupDiv.className = "feedDiv";
@@ -365,7 +385,7 @@ function createGroupDiv(group, pos) {
 	box.className = "feedIconBox";
 	var	image = document.createElement("img");
 	image.className = "feedImage";
-	image.src = "img/rssll_16x16.png";
+	image.src = groupFolderIcon;
 	box.appendChild(image);
 	groupTitleDiv.appendChild(box);
 
@@ -474,7 +494,10 @@ function setFeedTitleClass(feedLink, feed, setGroupTitle) {
 		feedTitleClass = "feedTitle " + feedTitleClass;
 		if (feedLink.className != feedTitleClass)
 			feedLink.className = feedTitleClass;
-		feedLink.iconBox.title = getFeedToolTip(feed);
+		var feedTooltip = getFeedToolTip(feed);
+		feedLink.title = feedTooltip;
+		if (feedLink.firstChild) feedLink.firstChild.title = feedTooltip;
+		feedLink.iconBox.title = feedTooltip;
 		// 后台异步识别到图标后要就地替换，否则已创建的订阅行会一直显示默认图标
 		var iconImg = feedLink.iconBox.firstChild;
 		if (iconImg && iconImg.tagName === "IMG" && feed.imageSrc && iconImg.getAttribute("src") !== feed.imageSrc) {
@@ -508,6 +531,7 @@ function setGroupTitleClass(group) {
 			if (feed.error) {
 				groupTitleClass = "errorFeedTitle";
 				checkUnseen = false;
+				checkUnread = false;
 			} else if (checkUnseen && feed.hasUnseen()) {
 				groupTitleClass = "unseenFeedTitle";
 				checkUnread = false;
@@ -520,7 +544,10 @@ function setGroupTitleClass(group) {
 			(unseenCount == 0 ? "" : (" (" + unseenCount +")"));
 		if (groupLink.className != groupTitleClass)
 			groupLink.className = groupTitleClass;
-		groupLink.iconBox.title = getGroupToolTip(group);
+		var groupTooltip = getGroupToolTip(group);
+		groupLink.title = groupTooltip;
+		if (groupLink.firstChild) groupLink.firstChild.title = groupTooltip;
+		groupLink.iconBox.title = groupTooltip;
 	}
 }
 
@@ -564,7 +591,14 @@ function refreshContent(evt) {
 }
 
 function showPrev(evt) {
+	if (!feeds || feeds.length === 0) {
+		return;
+	}
 	var currentPos = (openFeeds[1] ? feedPositions[openFeeds[1].url] : (feeds.length > 1 ? 1 : 0));
+	// 下标缺失时归一化为末尾，避免 NaN != undefined 造成死循环
+	if (typeof currentPos !== 'number' || isNaN(currentPos)) {
+		currentPos = feeds.length;
+	}
 	if (!evt.shiftKey) {
 		for (var i = currentPos-1; i != currentPos; i--) {
 			if (i < 0) i = feeds.length;
@@ -583,7 +617,14 @@ function showPrev(evt) {
 }
 
 function showNext(evt) {
+	if (!feeds || feeds.length === 0) {
+		return;
+	}
 	var currentPos = (openFeeds[1] ? feedPositions[openFeeds[1].url] : feeds.length-1);
+	// 下标缺失时归一化为 -1，下一次从 0 开始，避免死循环
+	if (typeof currentPos !== 'number' || isNaN(currentPos)) {
+		currentPos = -1;
+	}
 	if (!evt.shiftKey) {
 		for (var i = currentPos+1; i != currentPos; i++) {
 			if (i >= feeds.length) i = -1;
@@ -747,6 +788,8 @@ function addTabFeed(event) {
 			if (newFeedSnap) {
 				var newFeed = makeFeedReplica(newFeedSnap);
 				feeds.push(newFeed);
+				feedInfo.feeds = feeds;
+				feedPositions[newFeed.url] = feeds.length - 1;
 				feedInfo.feedsByURL[newFeed.url] = feeds.length - 1;
 				feedContainer.insertBefore(createFeedDiv(newFeed, feeds.length-1), availableDiv);
 				tabFeedTitle.className = "itemTitle subscribedTitle";
@@ -943,6 +986,9 @@ function genericOpenDiv(targetFeedDataDiv, feed, altKey, shiftKey) {
 		}
 		openFeeds[targetFeedType] = feed;
 		targetFeedDataDiv.openned = true;
+		if (targetFeedType === 0) {
+			setGroupIcon(targetFeedDataDiv.groupTitle, true);
+		}
 		var feedDiv = targetFeedDataDiv.parentNode;
 		feedDiv.className = "opennedFeedDiv";
 		feedContainer.className = targetFeedDataDiv.openContainerClass;
@@ -959,6 +1005,9 @@ function genericCloseDiv(targetFeedDataDiv, feed, altKey, shiftKey) {
 	if (targetFeedDataDiv.closeFunction(targetFeedDataDiv, feed, altKey, shiftKey)) {
 		openFeeds[targetFeedType] = null;
 		targetFeedDataDiv.openned = false;
+		if (targetFeedType === 0) {
+			setGroupIcon(targetFeedDataDiv.groupTitle, false);
+		}
 		var feedDiv = targetFeedDataDiv.parentNode;
 		feedDiv.className = "feedDiv";
 		feedContainer.className = closedContainerClass;
@@ -1119,6 +1168,9 @@ function closeAvailableDiv(div) {
 }
 
 function showUrl(url, focus, reuse, markFirstTab) {
+	if (!url) {
+		return;
+	}
 	if (url.indexOf("http:") != 0 && url.indexOf("https:") != 0) {
 		return;
 	}
@@ -1131,32 +1183,19 @@ function moreStories(evt) {
 }
 
 function reloadAllFeeds() {
-    console.log("Manual refresh triggered. Resetting all feed 'updating' states.");
+    console.log("Manual refresh triggered. Scheduling all feeds by historical request duration.");
     loadingActive = false;
     loadingTotal = 0;
-
-    var len = feeds.length;
-    for (var i = 0; i < len; ++i) {
-        var feed = feeds[i];
-        
-        // **核心修改**: 在发起刷新前，强制重置 updating 状态
-        if (feed.updating) {
-            console.warn(`Feed "${feed.name}" is already updating; restarting it explicitly.`);
-            feed.updating = false;
-            bgBridge.send('restartFeed', [feed.url, options.defaultTimeout]);
-        } else {
-            internalUpdateFeed(feed);
-        }
-    }
+    feeds.forEach(function(feed) { feed.updating = true; });
+    bgBridge.send('restartFeeds', [feeds.map(function(feed) { return feed.url; }), options.defaultTimeout]);
     setLoadingMsg();
 }
 
 function reloadGroup(group) {
 	loadingActive = false;
 	loadingTotal = 0;
-	for (i in group.feeds) {
-		internalUpdateFeed(group.feeds[i]);
-	}
+	group.feeds.forEach(function(feed) { if (feed) feed.updating = true; });
+	bgBridge.send('restartFeeds', [group.feeds.filter(Boolean).map(function(feed) { return feed.url; }), options.defaultTimeout]);
 	setLoadingMsg();
 }
 

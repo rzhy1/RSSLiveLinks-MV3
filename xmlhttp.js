@@ -2,10 +2,22 @@
  * RSS Live Links - CORS 代理回退机制
  */
  
-// 可用的CORS代理服务列表（按优先级排序）
+// 可用的代理服务列表（按优先级排序）
 // 注意：corsproxy.io 的公开免费层已要求 API key，匿名调用返回 401，故移除。
 // 注意：原先第一顺位的自建 Cloudflare Worker 端点已无法确认可用，一并移除。
-const CORS_PROXY_SERVICES = [   
+// githubOnly 的条目只对 GitHub 上的订阅生效。GitHub 订阅（开关开启时）的固定顺序是
+// gh-proxy.com -> 直连 -> CORS 代理（自定义 -> allorigins）；
+// 非 GitHub 订阅是 直连 -> CORS 代理。
+// 注意：扩展发出的请求本来就经过浏览器代理扩展（ZeroOmega/Clash 等）转发，
+// “直连”已经是代理规则决定后的连接，因此不再单独重复一次同地址请求。
+const CORS_PROXY_SERVICES = [
+    {
+        name: 'gh-proxy.com',
+        githubOnly: true,
+        // 第三方服务，但按用户要求始终启用（不受“允许第三方 CORS 代理”开关限制）
+        thirdParty: false,
+        format: url => `https://gh-proxy.com/${url}`
+    },
     {
         name: 'allorigins.win',
         thirdParty: true,
@@ -13,90 +25,249 @@ const CORS_PROXY_SERVICES = [
     }
 ];
 
+// GitHub 上的订阅：github.com/*、*.github.io、*githubusercontent.com（raw/gist/objects 等）
+function isGitHubUrl(url) {
+    var host;
+    try {
+        host = new URL(url).hostname.toLowerCase();
+    } catch (e) {
+        return false;
+    }
+    return /(^|\.)github\.com$/.test(host)
+        || /(^|\.)githubusercontent\.com$/.test(host)
+        || /(^|\.)github\.io$/.test(host);
+}
+
 // 是否允许使用第三方公共 CORS 代理（默认允许；可在设置页关闭，避免订阅地址交给第三方）
 var allowThirdPartyProxy = true;
 function setAllowThirdPartyProxy(allow) {
     allowThirdPartyProxy = !!allow;
 }
 
-function isProxyAllowed(index) {
-    if (index < 0 || index >= CORS_PROXY_SERVICES.length) return false;
-    return !CORS_PROXY_SERVICES[index].thirdParty || allowThirdPartyProxy;
+// GitHub 订阅是否先经 gh-proxy.com 中转（默认开启；可在设置页关闭，改为常规直连优先）
+var allowGitHubProxy = true;
+function setGitHubProxyEnabled(allow) {
+    allowGitHubProxy = !!allow;
 }
 
-function nextAllowedProxyIndex(from) {
+/*
+ * 用户自填的 CORS 代理（设置页"自定义 CORS 代理"）。
+ * 支持 {url} 或 %url% 占位符；两者都没有时按“前缀”处理，直接把编码后的订阅地址拼在后面。
+ * 自定义代理视为本机/自有服务，不受“允许第三方代理”开关限制。
+ */
+var customCorsProxyTemplate = "";
+
+function buildCustomProxyService(template) {
+    var value = String(template || "").trim();
+    if (!value) return null;
+    return {
+        name: 'custom',
+        thirdParty: false,
+        format: function(url) {
+            var encoded = encodeURIComponent(url);
+            if (value.indexOf('{url}') !== -1) return value.split('{url}').join(encoded);
+            if (value.indexOf('%url%') !== -1) return value.split('%url%').join(encoded);
+            return value + encoded;
+        }
+    };
+}
+
+function setCustomCorsProxy(template) {
+    // 先移除旧的用户自定义项，保证列表里最多只有一条且改动后立即生效
+    for (var i = CORS_PROXY_SERVICES.length - 1; i >= 0; i--) {
+        if (CORS_PROXY_SERVICES[i].name === 'custom') CORS_PROXY_SERVICES.splice(i, 1);
+    }
+    var service = buildCustomProxyService(template);
+    customCorsProxyTemplate = service ? String(template).trim() : "";
+    if (!service) return;
+    // 插到 GitHub 专用项之后：GitHub 订阅仍然是 gh-proxy -> 浏览器代理 -> CORS 代理
+    var insertAt = 0;
+    while (insertAt < CORS_PROXY_SERVICES.length && CORS_PROXY_SERVICES[insertAt].githubOnly) insertAt++;
+    CORS_PROXY_SERVICES.splice(insertAt, 0, service);
+}
+
+function isProxyAllowed(index, url) {
+    if (index < 0 || index >= CORS_PROXY_SERVICES.length) return false;
+    var service = CORS_PROXY_SERVICES[index];
+    if (service.githubOnly && (!allowGitHubProxy || !isGitHubUrl(url))) return false;
+    return !service.thirdParty || allowThirdPartyProxy;
+}
+
+function nextAllowedProxyIndex(from, url) {
     var n = CORS_PROXY_SERVICES.length;
     for (var k = 0; k < n; k++) {
         var i = (from + k) % n;
-        if (isProxyAllowed(i)) return i;
+        if (isProxyAllowed(i, url)) return i;
     }
     return -1;
 }
 
-function allowedProxyCount() {
+function allowedProxyCount(url) {
     var count = 0;
     for (var i = 0; i < CORS_PROXY_SERVICES.length; i++) {
-        if (isProxyAllowed(i)) count++;
+        if (isProxyAllowed(i, url)) count++;
     }
     return count;
 }
 
+// 不绕回的版本：只往列表后面找，保证同一次请求里已经试过的代理不会被重复尝试。
+function nextAllowedProxyIndexFrom(from, url) {
+    for (var i = Math.max(0, from); i < CORS_PROXY_SERVICES.length; i++) {
+        if (isProxyAllowed(i, url)) return i;
+    }
+    return -1;
+}
+
+function proxyCountFrom(from, url) {
+    var count = 0;
+    for (var i = Math.max(0, from); i < CORS_PROXY_SERVICES.length; i++) {
+        if (isProxyAllowed(i, url)) count++;
+    }
+    return count;
+}
+
+function parseRetryAfter(value) {
+    if (!value) return 0;
+    var seconds = Number(value);
+    var target = Number.isFinite(seconds) ? Date.now() + Math.max(0, seconds) * 1000 : Date.parse(value);
+    return Number.isFinite(target) ? Math.max(0, target - Date.now()) : 0;
+}
+
 function XMLHttpRequestManager() {
     this.requestQueue = [];
+    this.retryQueue = [];
     this.activeRequests = 0;
     this.maxRunning = 4;
+    this.failedUntil = new Map();
+    this.inFlight = new Map();
+    this.permanentFailureCooldownMs = 15 * 60 * 1000;
 }
 
 XMLHttpRequestManager.prototype.setMaxRunning = function(maxRunning) {
     this.maxRunning = Math.max(1, parseInt(maxRunning, 10) || 4);
+    // 配置在刷新过程中变化时，立即填满新增的并发槽位，而不是等当前请求逐个完成。
+    this._runNextInQueue();
 };
 
 XMLHttpRequestManager.prototype._requestFinished = function() {
-    this.activeRequests--;
-    if (this.requestQueue.length > 0) {
-        this._runNextInQueue();
-    }
+    this.activeRequests = Math.max(0, this.activeRequests - 1);
+    this._runNextInQueue();
 };
 
 XMLHttpRequestManager.prototype._runNextInQueue = function() {
-    if (this.activeRequests < this.maxRunning && this.requestQueue.length > 0) {
-        const requestData = this.requestQueue.shift();
-        if (requestData) {
+    // 构造 XMLHttpRequestor 时可能同步失败并再次释放槽位。用泵锁避免重入，
+    // 由当前循环继续补位，确保并发上限内的空闲槽位一次性填满。
+    if (this._pumpingQueue) return;
+    this._pumpingQueue = true;
+    try {
+        while (this.activeRequests < this.maxRunning &&
+            (this.requestQueue.length > 0 || this.retryQueue.length > 0)) {
+            const requestData = this.requestQueue.length > 0 ? this.requestQueue.shift() : this.retryQueue.shift();
+            if (!requestData) break;
             this.activeRequests++;
+            const now = Date.now();
+            if (!requestData.firstStartedAt) {
+                requestData.firstStartedAt = now;
+                requestData.queueWaitMs = Math.max(0, now - (requestData.queuedAt || now));
+            } else {
+                requestData.retryQueueWaitMs = (requestData.retryQueueWaitMs || 0) +
+                    Math.max(0, now - (requestData.requeuedAt || now));
+            }
             new XMLHttpRequestor(this, requestData);
         }
+    } finally {
+        this._pumpingQueue = false;
+    }
+};
+
+XMLHttpRequestManager.prototype._enqueueRequest = function(requestData) {
+    const score = Math.max(0, Number(requestData.priorityScore) || 0);
+    if (score > 0) {
+        // 高分优先；同分保持先到先服务，普通请求排在优先队列之后。
+        const index = this.requestQueue.findIndex(function(item) {
+            return (Number(item.priorityScore) || 0) < score;
+        });
+        if (index < 0) this.requestQueue.push(requestData);
+        else this.requestQueue.splice(index, 0, requestData);
+    } else {
+        this.requestQueue.push(requestData);
+    }
+};
+
+// 重试仍保持原批次的历史耗时优先级；同分稳定 FIFO。
+// 重试队列与正常队列分离，正常请求仍始终先于重试请求执行。
+XMLHttpRequestManager.prototype._enqueueRetryRequest = function(requestData) {
+    const score = Math.max(0, Number(requestData.priorityScore) || 0);
+    if (score > 0) {
+        const index = this.retryQueue.findIndex(function(item) {
+            return (Number(item.priorityScore) || 0) < score;
+        });
+        if (index < 0) this.retryQueue.push(requestData);
+        else this.retryQueue.splice(index, 0, requestData);
+    } else {
+        this.retryQueue.push(requestData);
     }
 };
 
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
-    const proxied = !!preferProxy;
-    const firstProxy = proxied ? nextAllowedProxyIndex(0) : -1;
-    const proxyCount = allowedProxyCount();
-    const requestData = { 
-        url, 
-        context, 
-        doneFunc, 
-        failFunc, 
-        timeout, 
+    const priorityScore = priority === true
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, Number(priority) || 0);
+    const existing = this.inFlight.get(url);
+    if (existing) {
+        existing.subscribers.push({ context: context, doneFunc: doneFunc, failFunc: failFunc });
+        if (priorityScore > 0) {
+            existing.priorityScore = Math.max(Number(existing.priorityScore) || 0, priorityScore);
+            let queued = this.requestQueue.findIndex(item => item.url === url);
+            if (queued >= 0) this.requestQueue.splice(queued, 1);
+            else {
+                queued = this.retryQueue.findIndex(item => item.url === url);
+                if (queued >= 0) this.retryQueue.splice(queued, 1);
+            }
+            if (queued >= 0) this._enqueueRequest(existing);
+        }
+        return;
+    }
+    const cooldownUntil = this.failedUntil.get(url) || 0;
+    if (cooldownUntil > Date.now() && priorityScore <= 0) {
+        failFunc(context, 'Feed is cooling down after HTTP 404/410; retry available in ' + Math.ceil((cooldownUntil - Date.now()) / 1000) + ' seconds');
+        return;
+    }
+    if (priorityScore > 0) this.failedUntil.delete(url);
+    // GitHub 订阅（开关开启时）固定 gh-proxy.com -> 直连 -> CORS 代理，共三次尝试；
+    // 其他订阅是 直连 -> CORS 代理，代理偏好沿用历史记录。
+    // GitHub 不沿用历史“代理优先”，每次都从 gh-proxy 开始。
+    const proxied = (allowGitHubProxy && isGitHubUrl(url)) || !!preferProxy;
+    const firstProxy = proxied ? nextAllowedProxyIndex(0, url) : -1;
+    const proxyCount = allowedProxyCount(url);
+    const requestData = {
+        url,
+        context,
+        doneFunc,
+        failFunc,
+        timeout,
+        priorityScore,
         isProxied: proxied && firstProxy >= 0,
-        proxyIndex: firstProxy,       // -1 表示未使用代理
+        proxyIndex: firstProxy,
         directTried: !(proxied && firstProxy >= 0),
-        retryCount: 0,                // 已重试次数
+        retryCount: 0,
         attemptHistory: [],
-        // 代理优先：只走允许的代理；否则先直连再逐个允许的代理
+        startedAt: 0,
+        totalBudgetMs: Math.max(1, parseInt(timeout, 10) || 45) * 1000 * (Math.max(1, (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)) + 1),
+        retryAfterMs: 0,
+        subscribers: [],
+        completed: false,
+        queuedAt: Date.now(),
+        firstStartedAt: 0,
+        queueWaitMs: 0,
+        retryQueueWaitMs: 0,
+        requeuedAt: 0,
         maxAttempts: (proxied && firstProxy >= 0) ? proxyCount : (proxyCount + 1)
     };
-    if (priority) {
-        // 手动刷新：丢掉同一地址尚未开始的旧请求（其响应已因 generation
-        // 变化被忽略），再插到队首，避免网络恢复后仍排在大量旧请求后面。
-        this.requestQueue = this.requestQueue.filter(function(item) { return item.url !== url; });
-        this.requestQueue.unshift(requestData);
-    } else {
-        this.requestQueue.push(requestData);
-    }
+    this.inFlight.set(url, requestData);
+    this._enqueueRequest(requestData);
     this._runNextInQueue();
 };
-
 
 function XMLHttpRequestor(manager, requestData) {
     this.manager = manager;
@@ -116,16 +287,57 @@ XMLHttpRequestor.prototype._releaseSlot = function() {
     this.manager._requestFinished();
 };
 
+// 将实际请求生命周期耗时回写到 Feed。起点是请求真正取得并发槽位的时刻，
+// 不包含初始队列等待；重试与重试排队时间计入，便于下一轮优先启动历史长尾源。
+XMLHttpRequestor.prototype._recordFeedDuration = function() {
+    const startedAt = this.requestData.startedAt || this.requestData.firstStartedAt;
+    if (!startedAt) return;
+    const duration = Math.max(0, Date.now() - startedAt);
+    const contexts = [this.requestData.context].concat(
+        (this.requestData.subscribers || []).map(function(subscriber) { return subscriber.context; })
+    );
+    contexts.forEach(function(context) {
+        const feed = context && context.testing && context.testing.feed;
+        if (!feed) return;
+        const previous = Number(feed._avgRequestDurationMs) || 0;
+        // 指数移动平均，降低单次网络抖动对后续队列排序的影响。
+        feed._avgRequestDurationMs = previous > 0 ? previous * 0.7 + duration * 0.3 : duration;
+    });
+};
+
 // 终止失败：统一出口，保证只回调一次、只归还一次槽位
 XMLHttpRequestor.prototype._fail = function(errorMessage) {
-    if (this.failed) return;
+    if (this.failed || this.requestData.completed) return;
     this.failed = true;
+    this._recordFeedDuration();
+    this.manager.inFlight.delete(this.requestData.url);
+    if (this.requestData.context) this.requestData.context.retryAfterMs = this.requestData.retryAfterMs || 0;
+    const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
+    if (lastAttempt && !lastAttempt.proxied && (lastAttempt.status === 404 || lastAttempt.status === 410)) {
+        this.manager.failedUntil.set(this.requestData.url, Date.now() + this.manager.permanentFailureCooldownMs);
+    }
     this.isRetrying = true;
     const history = (this.requestData.attemptHistory || []).map((item, index) =>
         `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
     );
     this._releaseSlot();
-    this.requestData.failFunc(this.requestData.context, `All attempts failed: ${this.requestData.url}\n${history.join("\n") || errorMessage}`);
+    const finalError = 'All attempts failed: ' + this.requestData.url + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || errorMessage);
+    this.requestData.failFunc(this.requestData.context, finalError);
+    (this.requestData.subscribers || []).forEach(function (subscriber) {
+        try { subscriber.failFunc(subscriber.context, finalError); } catch (e) { console.error('Coalesced failure callback failed', e); }
+    });
+};
+
+XMLHttpRequestor.prototype._completeSuccess = function(doc, text) {
+    if (this.failed || this.requestData.completed) return;
+    this.requestData.completed = true;
+    this._recordFeedDuration();
+    this.manager.inFlight.delete(this.requestData.url);
+    this._releaseSlot();
+    this.requestData.doneFunc(this.requestData.context, doc, text);
+    (this.requestData.subscribers || []).forEach(function (subscriber) {
+        try { subscriber.doneFunc(subscriber.context, doc, text); } catch (e) { console.error('Coalesced success callback failed', e); }
+    });
 };
 
 XMLHttpRequestor.prototype._run = function() {
@@ -135,6 +347,12 @@ XMLHttpRequestor.prototype._run = function() {
     // 大量请求排队时，队列等待不应被误判为“请求卡死”。
     if (context && context.testing && context.testing.feed) {
         context.testing.feed._loadStartedAt = Date.now();
+    }
+
+    if (!this.requestData.startedAt) this.requestData.startedAt = Date.now();
+    if (Date.now() - this.requestData.startedAt >= this.requestData.totalBudgetMs) {
+        this._fail('Feed total request budget exhausted after ' + Math.round(this.requestData.totalBudgetMs / 1000) + ' seconds');
+        return;
     }
 
     // 直连优先用 fetch：从扩展页发出的 XHR 会把目标站点的 Cookie 一并带上
@@ -148,20 +366,28 @@ XMLHttpRequestor.prototype._run = function() {
     this._runXhr();
 };
 
+// 直接请求只可能是“直连 / fetch 试探”，此处无需额外判断是否经代理。
+
 XMLHttpRequestor.prototype._buildRequestUrl = function() {
     const { url, isProxied, proxyIndex } = this.requestData;
     let requestUrl;
     if (isProxied && proxyIndex >= 0 && proxyIndex < CORS_PROXY_SERVICES.length) {
         const proxyService = CORS_PROXY_SERVICES[proxyIndex];
-        console.log(`Using proxy: ${proxyService.name}`);
+        // GitHub 订阅每轮都会先走 gh-proxy，属常规首跳；只在回退时才打印，避免刷屏。
+        if (this.requestData.attemptHistory.length > 0) {
+            console.info(`Using proxy (fallback): ${proxyService.name}`);
+        }
         requestUrl = proxyService.format(url);
     } else {
         requestUrl = url;
         const hashIdx = requestUrl.indexOf('#');
         if (hashIdx !== -1) requestUrl = requestUrl.substring(0, hashIdx);
+        // 只有直连才追加一次性参数绕开浏览器缓存：
+        // 代理地址里这个参数会落到“被代理的目标地址”上，导致 GitHub 每次都视为
+        // 新 URL 而返回完整内容（无法 304/无法被代理缓存），白耗两边流量。
+        // 内容是否变化的判断本来就靠 source_hash，不依赖缓存击穿。
+        requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
     }
-    // 追加一次性参数（不改主机，代理规则仍匹配），避免命中缓存
-    requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
     this.effectiveUrl = requestUrl;
     return requestUrl;
 };
@@ -181,18 +407,24 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
         settled = true;
         clearTimeout(timer);
         if (!errMessage) {
-            this._releaseSlot();
             if (context) context.usedProxy = false;
-            doneFunc(context, null, text);
+            this._completeSuccess(null, text);
             return;
         }
         this.requestData.attemptHistory.push({
             endpoint: 'direct(fetch)',
+            proxied: false,
             status: status || 0,
             durationMs: Date.now() - startedAt,
             reason: errMessage
         });
-        // 同一并发槽位继续用 XHR 重试一次直连，再按原逻辑切换代理
+        // 明确的客户端/限流响应不应再次直连或转交公共代理：
+        // 404/410 是资源不存在，429 是源站限流；继续请求只会放大负载并拖慢整轮刷新。
+        if (status === 404 || status === 410 || status === 429) {
+            this._fail(errMessage);
+            return;
+        }
+        // 网络错误、超时及网关错误（如 520/522）仍允许 XHR/代理回退。
         console.warn(`Direct fetch failed for ${url}: ${errMessage}; retrying with XHR`);
         this._runXhr();
     };
@@ -203,12 +435,15 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
                 if (!res.ok) {
                     const err = new Error('HTTP ' + res.status);
                     err.httpStatus = res.status;
+                    if (res.status === 429 && res.headers) err.retryAfter = res.headers.get('Retry-After');
                     throw err;
                 }
                 return res.text();
             })
             .then(text => finish(null, text))
             .catch(err => {
+                this._lastRetryAfter = err && err.retryAfter;
+                if (this._lastRetryAfter) this.requestData.retryAfterMs = parseRetryAfter(this._lastRetryAfter);
                 const msg = (err && err.name === 'AbortError')
                     ? `Timed out after ${Math.round(limitMs / 1000)} seconds`
                     : (err && err.httpStatus ? `HTTP ${err.httpStatus}` : 'Network request failed: ' + (err && err.message ? err.message : err));
@@ -245,17 +480,21 @@ XMLHttpRequestor.prototype._runXhr = function() {
         // 标签页或 fetch 中却正常。订阅源自身带 ETag/Cache-Control，浏览器会正常校验。
         
         const recordAttempt = (reason) => {
+            const retryAfter = xhr.status === 429 && xhr.getResponseHeader ? xhr.getResponseHeader('Retry-After') : null;
+            if (retryAfter) this.requestData.retryAfterMs = parseRetryAfter(retryAfter);
             this.requestData.attemptHistory.push({
-                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : "direct",
+                endpoint: isProxied && proxyIndex >= 0 ? CORS_PROXY_SERVICES[proxyIndex].name : 'direct',
+                proxied: !!isProxied,
                 status: xhr.status || 0,
                 durationMs: Date.now() - attemptStartedAt,
-                reason
+                reason,
+                retryAfter: retryAfter || undefined
             });
         };
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
                 if (context) context.usedProxy = !!isProxied;
-                doneFunc(context, null, xhr.responseText);
+                this._completeSuccess(null, xhr.responseText);
             } else {
                 const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
                 recordAttempt(reason); this.handleFailure(reason, false);
@@ -284,18 +523,34 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     if (this.failed) return;
     const { url, isProxied, proxyIndex, retryCount, maxAttempts } = this.requestData;
 
-    // 代理优先的源：代理失败且本轮还没试过直连时，补一次直连再判定失败。
-    // 公共代理（allorigins）经常返回 522，而用户切换代理节点后直连往往已经
-    // 恢复；不补直连会让这类订阅被历史偏好永久锁在失效的代理上。
+    // 404/410：订阅地址失效；429：请求被限流。三者都不再转交公共代理重试，
+    // 避免重复请求无效地址或放大源站限流，后续由 Feed 的失败退避安排重试。
+    // 但代理自己返回的 404/410 不代表源站资源失效（gh-proxy 对不支持的路径会回 404），
+    // 只有直连拿到 404/410 才终止整条链路。
+    const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
+    if (lastAttempt && (lastAttempt.status === 429
+        || (!isProxied && (lastAttempt.status === 404 || lastAttempt.status === 410)))) {
+        this._fail(errorMessage);
+        return;
+    }
+
+    // 代理优先的源（GitHub 订阅固定先走 gh-proxy）：代理失败且本轮还没试过直连时，
+    // 补一次直连再继续后面的代理。公共代理经常返回 522，而用户切换代理节点后
+    // 直连往往已经恢复；不补直连会让这类订阅被历史偏好永久锁在失效的代理上。
     if (isProxied && !this.requestData.directTried) {
         console.warn(`Proxy attempt failed for ${url}, trying direct before giving up (${errorMessage})`);
         this.isRetrying = true;
         this.requestData.retryCount = retryCount + 1;
-        this.requestData.maxAttempts = retryCount + 2;
+        // 这次直连 + 当前代理之后的剩余代理（GitHub 之后还要再走 CORS 代理）
+        this.requestData.maxAttempts = retryCount + 2 + proxyCountFrom(proxyIndex + 1, url);
+        // 直连失败后从当前代理的下一个继续，避免绕回把 gh-proxy 再试一遍
+        this.requestData.proxyRestartIndex = proxyIndex + 1;
         this.requestData.isProxied = false;
         this.requestData.proxyIndex = -1;
         this.requestData.directTried = true;
-        this.manager.requestQueue.push(this.requestData);
+        this.requestData.isRetrying = true;
+        this.requestData.requeuedAt = Date.now();
+        this.manager._enqueueRetryRequest(this.requestData);
         this._releaseSlot();
         return;
     }
@@ -311,7 +566,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
 
     if (isProxied) {
         // 代理请求失败 - 尝试下一个允许使用的代理
-        const nextProxyIndex = nextAllowedProxyIndex(proxyIndex + 1);
+        const nextProxyIndex = nextAllowedProxyIndexFrom(proxyIndex + 1, url);
         if (nextProxyIndex < 0) {
             this._fail(errorMessage);
             return;
@@ -319,8 +574,8 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         console.warn(`Proxy ${CORS_PROXY_SERVICES[proxyIndex].name} failed (${errorMessage}), switching to: ${CORS_PROXY_SERVICES[nextProxyIndex].name}`);
         this.requestData.proxyIndex = nextProxyIndex;
     } else {
-        // 原始请求失败 - 切换到代理模式，从第一个允许的代理开始
-        const firstProxy = nextAllowedProxyIndex(0);
+        // 原始请求失败 - 切换到代理模式；代理优先过的源从已试过的代理之后继续
+        const firstProxy = nextAllowedProxyIndexFrom(this.requestData.proxyRestartIndex || 0, url);
         if (firstProxy < 0) {
             this._fail(errorMessage);
             return;
@@ -330,7 +585,9 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
         this.requestData.proxyIndex = firstProxy;
     }
 
-    // 排队顺序：先入队再归还槽位，避免重试被插到正在等待的订阅源之前反复抢占队首
-    this.manager.requestQueue.push(this.requestData);
+    // 排队顺序：先入队再归还槽位；正常任务队列优先于重试队列。
+    this.requestData.isRetrying = true;
+    this.requestData.requeuedAt = Date.now();
+    this.manager._enqueueRetryRequest(this.requestData);
     this._releaseSlot();
 };

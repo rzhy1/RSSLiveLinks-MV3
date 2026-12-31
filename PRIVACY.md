@@ -10,8 +10,8 @@ statistics, advertising identifiers or account information.**
 
 ## Data the extension stores
 
-Stored locally (extension storage / localStorage) and never uploaded to the
-developer:
+Stored locally (inside the extension's own page storage) and never uploaded to
+the developer:
 
 * the feed URLs you subscribe to, their titles, icons and cached items;
 * read / unseen states and unread counters;
@@ -33,9 +33,13 @@ parties, not to the developer:
    from those sites.
 2. **CORS proxy fallback** — if a feed cannot be fetched directly because of the
    browser's cross-origin restrictions, the request may be retried through a
-   public CORS proxy service (`api.allorigins.win`). In that case the feed URL is
-   disclosed to that proxy service. This fallback can be disabled in the options
-   page ("Allow third-party CORS proxies").
+   public CORS proxy service (currently `api.allorigins.win`) or through a proxy
+   you configure yourself. In that case the feed URL is disclosed to that proxy
+   service. The public proxies can be disabled in the options page ("Allow
+   third-party CORS proxies"). For feeds hosted on GitHub (github.com,
+   *.github.io, *githubusercontent.com), the URL is requested through
+   `gh-proxy.com` first, then directly, then through CORS proxies; this can be
+   turned off with the "Route GitHub feeds through gh-proxy.com" option.
 3. **Favicons** — feed icons are loaded from Google's favicon service
    (`https://www.google.com/s2/favicons?domain=...`), which discloses the feed's
    domain name to Google.
@@ -57,7 +61,8 @@ discover feeds for the page you are viewing.
 | --- | --- |
 | `tabs` | detect feed links for the page in the active tab, open items in tabs |
 | `bookmarks` | optional two-way sync of feed state with bookmark folders |
-| `storage` | store subscriptions, items and options locally |
+| `offscreen` | run the WebAssembly feed parser in an offscreen document (no visible UI) |
+| `alarms` | schedule periodic feed refreshes |
 | `scripting` | re-inject the feed detector into already-open tabs after an update |
 | `contextMenus` | popup context menu actions |
 | `http://*/*`, `https://*/*` | feeds can live on any site, so feed discovery and fetching cannot be limited to a fixed list of hosts |

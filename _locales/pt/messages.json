@@ -1,7 +1,7 @@
 {
    "allmark_tooltip": {
       "description": "Tooltip on 'mark all' tool",
-      "message": "clique em: Marcar todos os feeds como vistos\nalt-shift-click: Marcar todos os feeds como lidos"
+      "message": "clique em: Marcar todos os feeds como vistos\nshift-click: Marcar todos os feeds como lidos"
    },
    "allread_tooltip": {
       "description": "Tooltip on 'read all' tool",
@@ -13,7 +13,7 @@
    },
    "available_feeds_tooltip": {
       "description": "Tooltip on icon of Available Feeds section",
-      "message": "Lista de feeds disponíveis nas abas abertas. Clique para adicionar.\nanular subscrição: $unsubscribed$, subscritos: $subscribed$",
+      "message": "Lista de feeds disponíveis nas abas abertas. Clique para adicionar.\nnão subscritos: $unsubscribed$, subscritos: $subscribed$",
       "placeholders": {
          "subscribed": {
             "content": "$2",
@@ -43,11 +43,11 @@
    },
    "extName": {
       "description": "Extension name",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "extTitle": {
       "description": "Extension title",
-      "message": "RSS Live Links MV3"
+      "message": "RSS Live Links_RS"
    },
    "feed_home_name": {
       "description": "Name on Feed Home link",
@@ -442,7 +442,7 @@
    },
    "opt_importCnfMsg": {
       "description": "The entire body of the import confirmation dialog, including HTML markup",
-      "message": "Deseja que\u003Cul>\u003Cli>\u003Cspan class=\"strong\">MERGE\u003C/span> a configuração importada com a actual, \u003Cspan class=\"emphasis\">or\u003C/span>\u003C/li>\u003Cli>\u003Cspan class=\"strong\">REPLACE\u003C/span>\ta configuração actual com a importada?\u003C/li>\u003C/ul>"
+      "message": "Deseja que<ul><li><span class=\"strong\">MERGE</span> a configuração importada com a actual, <span class=\"emphasis\">or</span></li><li><span class=\"strong\">REPLACE</span>\ta configuração actual com a importada?</li></ul>"
    },
    "opt_importConfig": {
       "description": "Label on import button",
@@ -560,7 +560,7 @@
       "message": "Coloque a largura da janela em pixels"
    },
    "opt_readLabel": {
-      "message": "Ler:"
+      "message": "Lidos:"
    },
    "opt_refreshButton": {
       "message": "Refrescar Opções"
@@ -684,7 +684,7 @@
       "message": "Mostrar grupos dos Feeds"
    },
    "opt_weightLabel": {
-      "message": "Altura:"
+      "message": "Peso:"
    },
    "reload_all_tooltip": {
       "description": "Tooltip on 'reload all' tool",
@@ -742,7 +742,7 @@
    },
    "version_updated": {
       "description": "Message displayed when the extension has been installed or updated",
-      "message": "Acabou de instalar, ou actualizar para,\u003Cbr>RSS Live Links version $version$.\u003Cbr>Clique para ver as alterações.\u003Cbr>Agora pode apoiar o desenvolvimento de RSS Live Links doando algum dinheiro através da página de opções.",
+      "message": "Acabou de instalar, ou actualizar para,<br>RSS Live Links version $version$.<br>Clique para ver as alterações.<br>Agora pode apoiar o desenvolvimento de RSS Live Links doando algum dinheiro através da página de opções.",
       "placeholders": {
          "version": {
             "content": "$1",
@@ -799,6 +799,18 @@
       "message": "Permitir proxies CORS de terceiros"
    },
    "opt_allowThirdPartyProxyHelp": {
-      "message": "Se o acesso direto falhar, a URL do feed é enviada ao proxy público api.allorigins.win. Desative para não usar nenhum proxy."
+      "message": "Se o acesso direto falhar, o URL do feed é enviado ao proxy público api.allorigins.win. Desative para não usar nenhum proxy CORS público (os feeds do GitHub continuam a passar pelo gh-proxy.com)."
+   },
+   "opt_customCorsProxyLabel": {
+      "message": "Proxy CORS personalizado"
+   },
+   "opt_customCorsProxyHelp": {
+      "message": "Opcional. Usado antes dos proxies públicos integrados quando um pedido direto falha. {url} ou %url% representa o URL do feed (por exemplo https://my-proxy.example.com/raw?url={url}); sem marcador, o URL codificado é acrescentado ao fim. Deixar vazio para desativar."
+   },
+   "opt_useGhProxyLabel": {
+      "message": "Encaminhar feeds do GitHub através do gh-proxy.com"
+   },
+   "opt_useGhProxyHelp": {
+      "message": "Quando ativado, os feeds de github.com, *.github.io e *githubusercontent.com são tentados na ordem gh-proxy.com -> direto -> proxy CORS (três tentativas). Desative para usar o caminho normal direto -> proxy CORS."
    }
 }

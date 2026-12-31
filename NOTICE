@@ -48,6 +48,10 @@ Modified 2026-10-28 by rzhy1 (https://github.com/rzhy1):
     origin with a 5 minute cache, HEAD-to-GET fallback for servers that reject
     HEAD, and URL/title based de-duplication of equivalent feeds.
   * Added LICENSE, COPYING, NOTICE and the privacy policy.
+  * Added a platform-independent Rust core and WebAssembly adapter for feed
+    parsing, state transitions, configuration planning, retention and bookmark
+    update planning. Rust source is maintained under rust/ and the generated
+    browser runtime is shipped under wasm/.
 
 Modified files: manifest.json, background.js, background.html, background
 scripts referenced by it, feed.js, feedWorker.js, findrss.js, tabrss.js,

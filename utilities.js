@@ -118,9 +118,14 @@ function sha256Sync(text) {
 }
 
 function getRootURL(fullURL) {
-	var start_from = fullURL.indexOf(".");
-	var slash = fullURL.indexOf("/", start_from);
-	return (slash > 0 ? fullURL.substring(0,slash) : fullURL);
+	try {
+		return new URL(fullURL).origin;
+	} catch (e) {
+		// 兼容非标准字符串：老逻辑对无点号主机（localhost/内网）会退化成 "http:"
+		var start_from = fullURL.indexOf(".");
+		var slash = fullURL.indexOf("/", start_from);
+		return (slash > 0 ? fullURL.substring(0, slash) : fullURL);
+	}
 }	
 
 function getParentURL(fullURL, start) {

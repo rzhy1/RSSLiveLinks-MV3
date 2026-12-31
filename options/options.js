@@ -205,13 +205,13 @@ function save_options() {
 		optionMods = true;
 	}	
 
-	var sliderPopupWidth = popUpWidth.value
+	var sliderPopupWidth = parseInt(popUpWidth.value, 10)
 	if (options.popupWidth != sliderPopupWidth) {
 		newOptions.popupWidth = sliderPopupWidth;
 		optionMods = true;
 	}
 
-	var sliderPopupHeight = popUpHeight.value
+	var sliderPopupHeight = parseInt(popUpHeight.value, 10)
 	if (options.popupHeight != sliderPopupHeight) {
 		newOptions.popupHeight = sliderPopupHeight;
 		optionMods = true;
@@ -235,6 +235,19 @@ function save_options() {
 	// 未保存过该选项时视为默认允许（true），保持原有行为
 	if ((options.allowThirdPartyProxy !== false) != allowThirdPartyProxy.checked) {
 		newOptions.allowThirdPartyProxy = allowThirdPartyProxy.checked;
+		optionMods = true;
+	}
+
+	// 自定义 CORS 代理地址：留空表示不使用
+	var proxyTemplate = (customCorsProxy.value || "").trim();
+	if ((options.customCorsProxy || "") != proxyTemplate) {
+		newOptions.customCorsProxy = proxyTemplate;
+		optionMods = true;
+	}
+
+	// 未保存过该选项时视为默认开启，保持原有 GitHub 链路
+	if ((options.useGhProxy !== false) != useGhProxy.checked) {
+		newOptions.useGhProxy = useGhProxy.checked;
 		optionMods = true;
 	}
 
@@ -414,6 +427,8 @@ function restore_options_body() {
 	maintainBadge.checked = (options.maintainBadge  == true);
 	useWebWorker.checked = options.useWebWorker;
 	allowThirdPartyProxy.checked = (options.allowThirdPartyProxy !== false);
+	customCorsProxy.value = options.customCorsProxy || "";
+	useGhProxy.checked = (options.useGhProxy !== false);
 	animateButton.checked = options.animateButton;
 	useAvailableIcon.checked = (options.useAvailableIcon == true);
 	focusFirstTab.checked = options.focusFirstTab;
@@ -563,6 +578,10 @@ function doModify(row) {
 			var bookmarkFolderId = feed.bookmarkFolderId;
 			if (newURL != feed.url) {
 				delete subscriptionsByURL[feed.url];
+				// 旧地址不再被订阅，恢复它在“可用源”列表中的可选状态
+				if (availableDivsByURL[feed.url]) {
+					availableDivsByURL[feed.url].className = "rowDiv";
+				}
 				var newFeed= {url: newURL, 
 					name: newName, 
 					group: newGroup, 
@@ -660,8 +679,18 @@ function doModifyGroup(row) {
 
 	var newName = prompt(chrome.i18n.getMessage("opt_modifyGroupName"), oldName);
 	if (newName != null && (newName = trim11(newName)) != oldName) {
+		if (newName == "") {
+			return;
+		}
+		if (feedGroupsByURL["group " + newName]) {
+			alert(chrome.i18n.getMessage("opt_duplicateGroupName", [newName]));
+			return;
+		}
 		groupmods = true;
+		delete feedGroupsByURL[groupFeed.url];
 		groupFeed.name = newName;
+		groupFeed.url = "group " + newName;
+		feedGroupsByURL[groupFeed.url] = groupFeed;
 		row.nameDiv.innerText = newName;
 		for (var i = 0; i < subscriptions.length; ++i) {
 			feed = subscriptions[i];
@@ -710,8 +739,6 @@ function doMoveFeedUp(container) {
 	if (newIndex < data.length - 1) {
 		selCtrl.moveDownButton.disabled = "";
 	}
-
-	mods = true;
 }
 
 function moveFeedDown() {
@@ -751,8 +778,6 @@ function doMoveFeedDown(container) {
 	if (newIndex >= data.length - 1) {
 		selCtrl.moveDownButton.disabled = "disabled";
 	}
-
-	mods = true;
 }
 
 function deleteGroups(container)
@@ -793,7 +818,11 @@ function doDelete(container)
 	}
 
 	selCtrl.selected = 0;
+	// 全部取消选中：编辑/移动按钮也必须禁用，否则再点会读到不存在的 selectedRowDiv
 	selCtrl.deleteButton.disabled = "disabled";
+	selCtrl.modifyButton.disabled = "disabled";
+	selCtrl.moveUpButton.disabled = "disabled";
+	selCtrl.moveDownButton.disabled = "disabled";
 	selCtrl.data.splice(0, selCtrl.data.length);
 	for (var i = 0; i < newSubscriptions.length; ++i) {
 		selCtrl.data[i] = newSubscriptions[i];
