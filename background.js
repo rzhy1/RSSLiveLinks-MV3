@@ -2252,26 +2252,8 @@ function clearRssCache() {
         // 条件2（已移除）：原先“只要 feed.error 就重置”会每 15 分钟强制重载，
         // 使 feed.js 的指数退避失效。失败重试已由 endUpdate 的退避 + 到期调度负责。
 
-        // 条件3：expire 远超该订阅自身请求的刷新间隔（可能 TTL/pubDate 异常）
-        // 阈值必须按订阅配置计算，否则“1 天”这类长间隔会被误判为卡住，每 15 分钟被强制重载
-        let expectedInterval = 5 * 60 * 1000;
-        if (feed.refreshTime && feed.refreshTime != "TTL") {
-            expectedInterval = feed.refreshTime * 60 * 1000;
-        } else if (feed.data && feed.data.ttl > 0) {
-            expectedInterval = feed.data.ttl * 60 * 1000;
-        } else if (feed.defaultTtl > 0) {
-            expectedInterval = feed.defaultTtl * 60 * 1000;
-        }
-        const expireLimit = Math.max(expectedInterval * 2, 2 * 60 * 60 * 1000);
-        if (feed.expire && feed.expire.getTime() - now > expireLimit) {
-            isStuck = true;
-        }
-
-        // 条件4：72小时未更新（加null判断）
-        if (!feed.updated || now - feed.updated.getTime() > 72 * 60 * 60 * 1000) {
-            isStuck = true;
-        }
-
+        // 不根据 expire / updated 推断卡死：低频订阅、TTL 与指数退避均可能合法超过数小时。
+        // 只有当前确实处于 updating 且本次请求超时，才重置请求状态。
         if (isStuck) {
             feed.setError(null);                 // 清除错误状态
             feed.expire = new Date(0);           // 强制过期
@@ -2280,12 +2262,8 @@ function clearRssCache() {
             }
             feed.updating = false;               // 解锁更新状态
             feed._loadStartedAt = 0;
-            if (feed.data) {
-                delete feed.data.txtHash;
-                delete feed.data.moreStories;
-            }
-
-            console.warn(`[重置] 卡住的订阅：${feed.name} (${feed.url})`);
+            // 保留 txtHash / moreStories，避免清空缓存命中状态和主页元数据。
+console.warn(`[重置] 卡住的订阅：${feed.name} (${feed.url})`);
             resetCount++;
             try {
                 feed.loadFeed(options.defaultTimeout);
