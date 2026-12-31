@@ -229,6 +229,12 @@ function handleUiCommand(request, sendResponse) {
 		// 先按 URL 精确查询，避免每次点击都遍历全部标签页；查不到再回退全量扫描
 		const targetUrl = String(request.url || '');
 		const patternUrl = targetUrl.split('#')[0];
+		const isAllowedTarget = /^https?:\/\//i.test(targetUrl)
+			|| targetUrl.indexOf("chrome-extension://" + chrome.runtime.id + "/") === 0;
+		if (!isAllowedTarget) {
+			sendResponse({tab: null, error: "Unsupported URL protocol"});
+			return false;
+		}
 		const respondWith = function (views) {
 			void chrome.runtime.lastError;
 			const done = function (tab) {
