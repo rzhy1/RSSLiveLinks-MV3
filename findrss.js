@@ -121,8 +121,12 @@
         const contentType = (document.contentType || '').toLowerCase();
         let bodyText = '';
         if (contentType.includes('text/html')) {
-            const xmlViewer = (document.body && document.body.firstElementChild &&
-                document.body.firstElementChild.tagName === 'PRE') ? document.body.firstElementChild : null;
+            // 仅当 body 只有唯一一个 <PRE>（XML viewer）时才嗅探，
+            // 避免以 <pre> 开头的普通技术文章里出现 <rss> 示例被误判
+            const xmlViewer = (document.body && document.body.childElementCount === 1 &&
+                document.body.firstElementChild &&
+                document.body.firstElementChild.tagName === 'PRE')
+                ? document.body.firstElementChild : null;
             if (!xmlViewer) {
                 return false;
             }

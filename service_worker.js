@@ -253,10 +253,13 @@ function handleUiCommand(request, sendResponse) {
 			chrome.tabs.query({url: patternUrl}, function (views) {
 				void chrome.runtime.lastError;
 				if (views && views.length > 0) {
-					respondWith(views);
-				} else {
-					fullScan();
+					// 去掉 #片段后可能匹配到多个，优先选与原地址完全一致的那个
+					var exact = views.find(function (v) { return v.url === targetUrl; });
+					respondWith([exact || views[0]]);
+					return;
 				}
+				// 查不到就是新地址，直接开标签，不再全量扫描一遍
+				respondWith(null);
 			});
 		} else {
 			fullScan();

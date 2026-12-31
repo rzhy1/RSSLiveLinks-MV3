@@ -812,6 +812,17 @@ chrome.runtime.onMessage.addListener(
             }
             return false;
         }
+        // MV3: bookmark changes forwarded by the service worker
+        if (request.type === 'rssll_bookmark_event') {
+            if (request.event === 'removed' && typeof onRemovedCallback === 'function') {
+                try {
+                    onRemovedCallback(request.id, request.info);
+                } catch (e) {
+                    console.error("Bookmark removed handling failed:", e);
+                }
+            }
+            return false;
+        }
         // MV3 bridge: state snapshot and RPC-style calls from extension pages
         if (request.type === 'rssll_get_state') {
             sendResponse(getBridgeState());
@@ -1360,8 +1371,21 @@ function changeMaxConcurrentRequests(num) {
 
 function cleanLocalStorage() {
 	try {
+		// 先备份：清空后若重建抛错（配额满等），立即还原，避免丢订阅与设置
+		var backup = {};
+		for (var i = 0; i < localStorage.length; ++i) {
+			var key = localStorage.key(i);
+			backup[key] = localStorage.getItem(key);
+		}
 		localStorage.clear();
-		saveAllLocalStorage();
+		try {
+			saveAllLocalStorage();
+		} catch (e) {
+			console.error("Local storage rebuild failed, restoring backup: " + e);
+			for (var k in backup) {
+				try { localStorage.setItem(k, backup[k]); } catch (e2) {}
+			}
+		}
 	} catch(e) { console.error("Local storage clean failed: " + e); }
 }
 
@@ -1870,9 +1894,13 @@ function buildFeedInfo() {
 			if (myFeed.refreshTime && oldFeed.refreshTime != myFeed.refreshTime) {
 				oldFeed.setRefreshTime(myFeed.refreshTime);
 			}
-			if (myFeed.networkTimeout && oldFeed.networkTimeout != myFeed.networkTimeout) {
-				oldFeed.networkTimeout = myFeed.networkTimeout;
+			// 0 是合法值（表示使用默认值），不能用真值判断
+			if ((myFeed.networkTimeout || 0) != (oldFeed.networkTimeout || 0)) {
+				oldFeed.networkTimeout = myFeed.networkTimeout || 0;
 			}
+			// 这两个开关同样要在修改已有订阅时同步，否则要重启扩展才生效
+			oldFeed.changesUnseen = (myFeed.changesUnseen == true);
+			oldFeed.autoopenNew = (myFeed.autoopenNew == true);
 			if (oldFeed.name != myFeed.name) {
 				renameBookmarkFolder(oldFeed, myFeed.name);
 				oldFeed.name = myFeed.name; 
