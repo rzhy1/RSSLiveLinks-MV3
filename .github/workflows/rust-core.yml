@@ -61,6 +61,8 @@ jobs:
         shell: bash
         run: |
           wasm_file=target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+          baseline_file=${wasm_file%.wasm}.baseline.wasm
+          cp "$wasm_file" "$baseline_file"
           original_size=$(wc -c < "$wasm_file" | tr -d ' ')
           wasm-opt --version
           wasm-opt -Oz --strip-debug "$wasm_file" -o "$wasm_file.optimized"
@@ -81,6 +83,15 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate unoptimized baseline Node bindings
+        working-directory: rust
+        run: |
+          mkdir -p target/node-bindings-baseline
+          wasm-bindgen \
+            --target nodejs \
+            --out-dir target/node-bindings-baseline \
+            --out-name rssll_wasm \
+            target/wasm32-unknown-unknown/release/rssll_wasm.baseline.wasm
       - name: Generate browser ES module bindings
         working-directory: rust
         run: |
@@ -114,6 +125,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run compiled WASM parity tests
         run: node --test tests/wasm-core.test.js
+      - name: Benchmark optimized versus baseline WASM parser
+        run: node tests/wasm-optimization-benchmark.js | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Validate generated and extension JavaScript
         run: |
           node --input-type=module --check < wasm/rssll_wasm.js
