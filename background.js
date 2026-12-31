@@ -463,9 +463,12 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
     // ============ 探测主逻辑 ============
 
     // 跳过已知的 feed hosting 域名（它们的 feed 路径不通用）
-    const skipHostPatterns = /(^localhost$|^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|\.local$|\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm))/i;
-    if (skipHostPatterns.test(origin)) {
-        console.log(`[PROBE] Skipping common-path probe for podcast hosting domain: ${origin}`);
+    const skipHostPatterns = /\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm)$/i;
+    let originHost = "";
+    try { originHost = new URL(origin).hostname.toLowerCase(); } catch (e) { return found; }
+    const isPrivateHost = /^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(originHost);
+    if (isPrivateHost || skipHostPatterns.test(originHost)) {
+        console.log(`[PROBE] Skipping common-path probe for host: ${originHost}`);
         return found;
     }
 
