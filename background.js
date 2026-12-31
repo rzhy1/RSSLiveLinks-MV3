@@ -125,11 +125,12 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         let origin, pathname;
         try {
             const u = new URL(pageUrl);
+            if (u.protocol !== "http:" && u.protocol !== "https:") return;
+            if (/^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u.hostname)) return;
             origin = u.origin;
             pathname = u.pathname;
         } catch(e) {
-            origin = pageUrl.replace(/^(https?:\/\/[^\/]+).*/, '$1');
-            pathname = '/';
+            return;
         }
         
         // 判断路径是否够"根"
@@ -190,6 +191,10 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         // 写入缓存
         probeCache.set(origin, { timestamp: now, feeds: probed });
         
+        if (closedTabs.has(tabId)) {
+            console.log(`[VALIDATOR] Tab ${tabId} closed during empty-candidate probing; discarding results.`);
+            return;
+        }
         // 清理旧数据 + 写入新数据
         cleanupOldTabFeeds(tabId);
         delete window.tabFeeds["tab_" + tabId];
@@ -335,6 +340,11 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
             probed = await probeFeedPaths(origin, tabId, candidates, FEED_ACCEPT);
         } catch (e) {
             console.warn("[VALIDATOR] probeFeedPaths failed:", e);
+        }
+        if (closedTabs.has(tabId)) {
+            console.log(`[VALIDATOR] Tab ${tabId} closed during fallback probing; discarding results.`);
+            validatingTabs.delete(tabId);
+            return;
         }
         if (probed.length > 0) {
             console.log(`[VALIDATOR] Probe found ${probed.length} feeds!`);
@@ -1814,7 +1824,14 @@ function ensureFeedIcon(feed) {
 	}
 
 	function finish(url) {
-		if (url) feedIconCache[origin] = {url: url, at: Date.now()};
+		if (url) {
+			var cacheKeys = Object.keys(feedIconCache);
+			if (cacheKeys.length >= 256) {
+				cacheKeys.sort(function(a, b) { return feedIconCache[a].at - feedIconCache[b].at; });
+				delete feedIconCache[cacheKeys[0]];
+			}
+			feedIconCache[origin] = {url: url, at: Date.now()};
+		}
 		var pending = feedIconPending[origin] || [];
 		delete feedIconPending[origin];
 		if (url) {
