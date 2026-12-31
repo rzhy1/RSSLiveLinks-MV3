@@ -327,6 +327,7 @@ function save_options_continue(promise) {
 		updateStatus(text, 2000);
 	}).catch(function(e) {
 		console.error("Failed to save options:", e);
+		return false;
 	});
 }
 
