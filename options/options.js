@@ -125,7 +125,7 @@ function save_options() {
 		if (fieldValue !== "" && !Number.isFinite(Number(fieldValue))) {
 			alert(numericFields[nf][1] + "必须是有效数字");
 			numericFields[nf][0].focus();
-			return;
+			return Promise.resolve(false);
 		}
 	}
 
@@ -255,6 +255,11 @@ function save_options() {
 
 	// 自定义 CORS 代理地址：留空表示不使用
 	var proxyTemplate = (customCorsProxy.value || "").trim();
+	if (proxyTemplate && !/^https?:\/\//i.test(proxyTemplate)) {
+		alert("自定义 CORS 代理必须以 http:// 或 https:// 开头");
+		customCorsProxy.focus();
+		return Promise.resolve(false);
+	}
 	if ((options.customCorsProxy || "") != proxyTemplate) {
 		newOptions.customCorsProxy = proxyTemplate;
 		optionMods = true;
@@ -302,20 +307,19 @@ function save_options() {
 	}
 
 	if (optionMods) {
-		save_options_continue(bgBridge.call('updateOptions', [newOptions]).then(function(newOpts) {
+		return save_options_continue(bgBridge.call('updateOptions', [newOptions]).then(function(newOpts) {
 			if (newOpts) {
 				options = newOpts;
 				bgBridge.setOptions(newOpts);
 			}
 		}));
-		return;
 	}
 
-	save_options_continue(Promise.resolve());
+	return save_options_continue(Promise.resolve());
 }
 
 function save_options_continue(promise) {
-	promise.then(function() {
+	return promise.then(function() {
 		saveOPMLFile();
 		saveConfigFile();
 
@@ -1090,7 +1094,8 @@ function importReplace(data) {
 }
 
 function importMerge(data) {
-	return Promise.resolve(save_options()).then(function() {
+	return Promise.resolve(save_options()).then(function(saved) {
+		if (saved === false) throw new Error("Options contain invalid numeric values");
 		return bgBridge.call('mergeConfig', [data]);
 	}).then(function() {
 		return true;
@@ -1151,16 +1156,29 @@ function importOPML(replace, data) {
  */
 function feedModSave() {
 	if (feedModSaveButton.callback) {
+		var feedUrl = trim11(feedUrlText.value);
+		try {
+			var parsedFeedUrl = new URL(feedUrl);
+			if (parsedFeedUrl.protocol !== "http:" && parsedFeedUrl.protocol !== "https:") throw new Error("Only http(s) URLs are supported");
+		} catch (e) {
+			alert("订阅地址必须是有效的 http:// 或 https:// URL");
+			feedUrlText.focus();
+			return;
+		}
+		var sortValue = parseInt(feedSortItems.value, 10);
+		var timeoutValue = parseInt(feedNetworkTimeout.value, 10);
+		if (!Number.isFinite(sortValue)) sortValue = 0;
+		if (!Number.isFinite(timeoutValue)) timeoutValue = 0;
 		var group = feedGroupSelect.value;
 		if (group == "") {
 			group = undefined;
 		}
 		feedModSaveButton.callback({name: trim11(feedNameText.value), 
-				url: trim11(feedUrlText.value), 
+				url: feedUrl, 
 				group: group, 
 				refreshTime: feedRefreshTime.value, 
-				sortItems: parseInt(feedSortItems.value), 
-				networkTimeout: parseInt(feedNetworkTimeout.value), 
+				sortItems: sortValue, 
+				networkTimeout: timeoutValue, 
 				changesUnseen: changesUnseen.checked, 
 				useBookmarkFolder: useBookmarkFolder.checked, 
 				autoopenNew: autoopenNew.checked});
