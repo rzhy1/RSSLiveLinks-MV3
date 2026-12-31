@@ -113,6 +113,21 @@ function load() {
 
 // Saves options to localStorage.
 function save_options() {
+	// 空值/非数字不能写入配置（JSON.stringify(NaN) 会静默变成 null）。
+	var numericFields = [
+		[maxItemsCount, "最大条目数"], [maxConcurrent, "最大并发请求数"],
+		[sortItems, "排序方式"], [popupDensity, "弹窗密度"],
+		[defaultTtl, "默认 TTL"], [defaultTimeout, "默认超时"],
+		[popUpWidth, "弹窗宽度"], [popUpHeight, "弹窗高度"]
+	];
+	for (var nf = 0; nf < numericFields.length; nf++) {
+		var fieldValue = String(numericFields[nf][0].value || "").trim();
+		if (fieldValue === "" || !Number.isFinite(Number(fieldValue))) {
+			alert(numericFields[nf][1] + "必须是有效数字");
+			numericFields[nf][0].focus();
+			return Promise.resolve(false);
+		}
+	}
 
 	var optionMods = false;
 	var newOptions = {};
@@ -240,6 +255,11 @@ function save_options() {
 
 	// 自定义 CORS 代理地址：留空表示不使用
 	var proxyTemplate = (customCorsProxy.value || "").trim();
+	if (proxyTemplate && !/^https?:\/\//i.test(proxyTemplate)) {
+		alert("自定义 CORS 代理必须以 http:// 或 https:// 开头");
+		customCorsProxy.focus();
+		return Promise.resolve(false);
+	}
 	if ((options.customCorsProxy || "") != proxyTemplate) {
 		newOptions.customCorsProxy = proxyTemplate;
 		optionMods = true;
@@ -287,20 +307,19 @@ function save_options() {
 	}
 
 	if (optionMods) {
-		save_options_continue(bgBridge.call('updateOptions', [newOptions]).then(function(newOpts) {
+		return save_options_continue(bgBridge.call('updateOptions', [newOptions]).then(function(newOpts) {
 			if (newOpts) {
 				options = newOpts;
 				bgBridge.setOptions(newOpts);
 			}
 		}));
-		return;
 	}
 
-	save_options_continue(Promise.resolve());
+	return save_options_continue(Promise.resolve());
 }
 
 function save_options_continue(promise) {
-	promise.then(function() {
+	return promise.then(function() {
 		saveOPMLFile();
 		saveConfigFile();
 
@@ -308,6 +327,7 @@ function save_options_continue(promise) {
 		updateStatus(text, 2000);
 	}).catch(function(e) {
 		console.error("Failed to save options:", e);
+		return false;
 	});
 }
 
@@ -632,6 +652,13 @@ function doModify(row) {
 }
 
 function addSubscriptionFromForm(feed) {
+	try {
+		var parsedUrl = new URL(String(feed && feed.url || "").trim());
+		if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") throw new Error("invalid protocol");
+	} catch (e) {
+		alert("订阅地址必须是有效的 http:// 或 https:// URL");
+		return;
+	}
 	mods=true;
 	addSubscription(feed);
 }
@@ -641,7 +668,7 @@ function addNewGroup() {
 	if (newName == '') {
 		newGroup.value = '';
 	} else if (feedGroupsByURL["group " + newName]) {
-		alert(chrome.i18n.getMessage("opt_duplicateGroupName"));
+		alert(chrome.i18n.getMessage("opt_duplicateGroupName", [newName]));
 	} else {
 		addGroup({name: newName, url: "group " + newName, idx: feedGroups.length - 1});
 		groupmods = true;
@@ -1039,7 +1066,10 @@ function doImport(replace) {
 						importPromise.then(finish, function() { finish(false); });
 						return;
 					} else if (firstChar == '<') {
-						finish(importOPML(replace, text));
+						importOPML(replace, text).then(finish).catch(function(err) {
+							console.error("OPML import failed:", err);
+							finish(false);
+						});
 					} else {
 						alert("The import data does not appear to be JSON or XML");
 						finish(false);
@@ -1075,8 +1105,10 @@ function importReplace(data) {
 }
 
 function importMerge(data) {
-	save_options();
-	return bgBridge.call('mergeConfig', [data]).then(function() {
+	return Promise.resolve(save_options()).then(function(saved) {
+		if (saved === false) throw new Error("Options contain invalid numeric values");
+		return bgBridge.call('mergeConfig', [data]);
+	}).then(function() {
 		return true;
 	}).catch(function(err) {
 		alert(chrome.i18n.getMessage("opt_badConfig") + ": " + err);
@@ -1084,17 +1116,17 @@ function importMerge(data) {
 	});
 }
 
-function importOPML(replace, data) {
+async function importOPML(replace, data) {
 	var ok = false;
 	try {
-		save_options();
+		if (await save_options() === false) return false;
 		var added = 0;
 		var txt = trim11(data);
 		if (txt.length > 0) {
 			var docOK = false;
 			var parser=new DOMParser();
 			var	doc=parser.parseFromString(data,"text/xml");
-			if (doc) {
+			if (doc && !doc.getElementsByTagName("parsererror").length) {
 				var opml = doc.getElementsByTagName("opml")[0];
 				if (opml) {
 					var body = opml.getElementsByTagName("body")[0];
@@ -1135,16 +1167,29 @@ function importOPML(replace, data) {
  */
 function feedModSave() {
 	if (feedModSaveButton.callback) {
+		var feedUrl = trim11(feedUrlText.value);
+		try {
+			var parsedFeedUrl = new URL(feedUrl);
+			if (parsedFeedUrl.protocol !== "http:" && parsedFeedUrl.protocol !== "https:") throw new Error("Only http(s) URLs are supported");
+		} catch (e) {
+			alert("订阅地址必须是有效的 http:// 或 https:// URL");
+			feedUrlText.focus();
+			return;
+		}
+		var sortValue = parseInt(feedSortItems.value, 10);
+		var timeoutValue = parseInt(feedNetworkTimeout.value, 10);
+		if (!Number.isFinite(sortValue)) sortValue = 0;
+		if (!Number.isFinite(timeoutValue)) timeoutValue = 0;
 		var group = feedGroupSelect.value;
 		if (group == "") {
 			group = undefined;
 		}
 		feedModSaveButton.callback({name: trim11(feedNameText.value), 
-				url: trim11(feedUrlText.value), 
+				url: feedUrl, 
 				group: group, 
 				refreshTime: feedRefreshTime.value, 
-				sortItems: parseInt(feedSortItems.value), 
-				networkTimeout: parseInt(feedNetworkTimeout.value), 
+				sortItems: sortValue, 
+				networkTimeout: timeoutValue, 
 				changesUnseen: changesUnseen.checked, 
 				useBookmarkFolder: useBookmarkFolder.checked, 
 				autoopenNew: autoopenNew.checked});
@@ -1239,20 +1284,26 @@ function saveFile(file, data, type, button) {
 
 function fsError(hd, e) {
 	var msg = '';
-	switch (e.code) {
-	  case FileError.QUOTA_EXCEEDED_ERR:
+	var errorCode = e && (e.code || e.name);
+	switch (errorCode) {
+	  case 10:
+	  case "QuotaExceededError":
 	    msg = 'QUOTA_EXCEEDED_ERR';
 	    break;
-	  case FileError.NOT_FOUND_ERR:
+	  case 1:
+	  case "NotFoundError":
 	    msg = 'NOT_FOUND_ERR';
 	    break;
-	  case FileError.SECURITY_ERR:
+	  case 2:
+	  case "SecurityError":
 	    msg = 'SECURITY_ERR';
 	    break;
-	  case FileError.INVALID_MODIFICATION_ERR:
+	  case 9:
+	  case "InvalidModificationError":
 	    msg = 'INVALID_MODIFICATION_ERR';
 	    break;
-	  case FileError.INVALID_STATE_ERR:
+	  case 7:
+	  case "InvalidStateError":
 	    msg = 'INVALID_STATE_ERR';
 	    break;
 	  default:

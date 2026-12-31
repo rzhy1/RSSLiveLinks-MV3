@@ -332,9 +332,14 @@ function internalLoadBookmarkFolder(feed, folder, doneFunction) {
 	if (items.length <= 0) {
 		finishedBookmarkUpdate(doneData);
 	} else {
-		for (var i = 0; i < items.length; ++i) {
-			createBookmark(folder.id, items[i], i, doneData);
-		}
+		// 固定 index 必须串行创建，避免多个异步 create 互相覆盖插入位置。
+		var createNext = function(index) {
+			if (index >= items.length) return;
+			createBookmark(folder.id, items[index], index, doneData, "create", function() {
+				createNext(index + 1);
+			});
+		};
+		createNext(0);
 	}
 }
 
@@ -580,49 +585,49 @@ function performFolderUpdates(doneData, bookmarks) {
 	}
 
 	var folderId = folderIds[feed.url];
-	//Carry out the actions!
-	//console.log("Running updates for \"" + feed.name +"\": total="+ toDo +", creates=" + creates + ", moves=" + moves + ", updates=" + updates + ", deletes=" + deletedItems.length);
+	// 按固定 index 串行执行所有 JS 回退操作，防止并发 create/move 造成书签顺序错乱。
+	var actions = [];
 	for (var j = 0; j < items.length; ++j) {
 		var item = items[j];
 		if (item.added || item.bookmarkId == undefined || !folderBookmarkIds[item.bookmarkId]) {
-			createBookmark(folderId, item, j, doneData, "create");
+			actions.push({kind: "create", item: item, index: j});
 		} else {
-			if (item.moved) {
-				try {
-					callBookmarks('move', [item.bookmarkId, {parentId: folderId, index: j}], function() {
-						finishedBookmarkUpdate(doneData, "move");
-					});
-				} catch(e) {
-					console.error("Error in 'bookmarks.move' for item '"+item.title+"': " + e);
-					finishedBookmarkUpdate(doneData, "move");
-				}
-			}
-			if (item.modified) {
-				try {
-					callBookmarks('update', [item.bookmarkId, {title: getItemTitle(item)}], function() {
-						finishedBookmarkUpdate(doneData, "update");
-					});
-				} catch(e) {
-					console.error("Error in 'bookmarks.update' for item '"+item.title+"': " + e);
-					finishedBookmarkUpdate(doneData, "update");
-				}
-			}
+			if (item.moved) actions.push({kind: "move", item: item, index: j});
+			if (item.modified) actions.push({kind: "update", item: item});
 		}
 	}
-	/*
-	 * Even if our "moved" algorithm from the feed fails, at least we can delete anything that's not in
-	 * the feed at the moment!
-	 */
-	for (var j = 0; j < deletedItems.length ; ++j) {
+	deletedItems.forEach(function(bookmark) { actions.push({kind: "delete", bookmark: bookmark}); });
+
+	var runNext = function(position) {
+		if (position >= actions.length) return;
+		var action = actions[position];
+		var next = function() { runNext(position + 1); };
 		try {
-			callBookmarks('remove', [deletedItems[j].id], function() {
-				finishedBookmarkUpdate(doneData, "delete");
-			});
+			if (action.kind === "create") {
+				createBookmark(folderId, action.item, action.index, doneData, "create", next);
+			} else if (action.kind === "move") {
+				callBookmarks('move', [action.item.bookmarkId, {parentId: folderId, index: action.index}], function() {
+					finishedBookmarkUpdate(doneData, "move");
+					next();
+				});
+			} else if (action.kind === "update") {
+				callBookmarks('update', [action.item.bookmarkId, {title: getItemTitle(action.item)}], function() {
+					finishedBookmarkUpdate(doneData, "update");
+					next();
+				});
+			} else if (action.kind === "delete") {
+				callBookmarks('remove', [action.bookmark.id], function() {
+					finishedBookmarkUpdate(doneData, "delete");
+					next();
+				});
+			}
 		} catch(e) {
-			console.error("Error in 'bookmarks.remove' for id '"+deletedItems[j].title+"': " + e);
-			finishedBookmarkUpdate(doneData, "delete");
+			console.error("Bookmark " + action.kind + " failed:", e);
+			finishedBookmarkUpdate(doneData, action.kind);
+			next();
 		}
-	}
+	};
+	runNext(0);
 }
 
 /* getItemTitle lives in utilities.js */

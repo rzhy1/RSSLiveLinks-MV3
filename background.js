@@ -125,11 +125,13 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         let origin, pathname;
         try {
             const u = new URL(pageUrl);
+            if (u.protocol !== "http:" && u.protocol !== "https:") { validatingTabs.delete(tabId); return; }
+            if (/^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u.hostname)) { validatingTabs.delete(tabId); return; }
             origin = u.origin;
             pathname = u.pathname;
         } catch(e) {
-            origin = pageUrl.replace(/^(https?:\/\/[^\/]+).*/, '$1');
-            pathname = '/';
+            validatingTabs.delete(tabId);
+            return;
         }
         
         // 判断路径是否够"根"
@@ -190,6 +192,10 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         // 写入缓存
         probeCache.set(origin, { timestamp: now, feeds: probed });
         
+        if (closedTabs.has(tabId)) {
+            console.log(`[VALIDATOR] Tab ${tabId} closed during empty-candidate probing; discarding results.`);
+            return;
+        }
         // 清理旧数据 + 写入新数据
         cleanupOldTabFeeds(tabId);
         delete window.tabFeeds["tab_" + tabId];
@@ -336,6 +342,11 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
         } catch (e) {
             console.warn("[VALIDATOR] probeFeedPaths failed:", e);
         }
+        if (closedTabs.has(tabId)) {
+            console.log(`[VALIDATOR] Tab ${tabId} closed during fallback probing; discarding results.`);
+            validatingTabs.delete(tabId);
+            return;
+        }
         if (probed.length > 0) {
             console.log(`[VALIDATOR] Probe found ${probed.length} feeds!`);
             validFeeds.push(...probed);
@@ -444,18 +455,20 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
         return {
             'Accept': feedAccept + ', text/html;q=0.9, */*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            'User-Agent': ua,
-            'Origin': urlObj.origin,
-            'Referer': urlObj.origin + '/'
+            // User-Agent / Origin / Referer 是浏览器控制或非简单请求头，不由扩展伪造。
+            // Accept 与 Accept-Language 足以表达订阅探测意图。
         };
     }
 
     // ============ 探测主逻辑 ============
 
     // 跳过已知的 feed hosting 域名（它们的 feed 路径不通用）
-    const skipHostPatterns = /\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm)/i;
-    if (skipHostPatterns.test(origin)) {
-        console.log(`[PROBE] Skipping common-path probe for podcast hosting domain: ${origin}`);
+    const skipHostPatterns = /\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm)$/i;
+    let originHost = "";
+    try { originHost = new URL(origin).hostname.toLowerCase(); } catch (e) { return found; }
+    const isPrivateHost = /^(localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(originHost);
+    if (isPrivateHost || skipHostPatterns.test(originHost)) {
+        console.log(`[PROBE] Skipping common-path probe for host: ${originHost}`);
         return found;
     }
 
@@ -1059,6 +1072,8 @@ function handleBridgeCall(request, sendResponse) {
 			}).filter(Boolean);
 			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
 			selectedFeeds.forEach(function(feed) {
+				// 使旧请求响应失效，避免它覆盖本次手动重启产生的新状态。
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
 				// A/B 两组仅改变批量队列顺序；超时、重试、代理回退与并发上限完全共用。
 				feed.updating = false;
 				feed._loadStartedAt = 0;
@@ -1370,23 +1385,17 @@ function changeMaxConcurrentRequests(num) {
 }
 
 function cleanLocalStorage() {
+	// 只清理由当前订阅生成的 feed:<url> 缓存；订阅、设置、已读状态及书签映射均保留。
 	try {
-		// 先备份：清空后若重建抛错（配额满等），立即还原，避免丢订阅与设置
-		var backup = {};
+		var keysToRemove = [];
 		for (var i = 0; i < localStorage.length; ++i) {
 			var key = localStorage.key(i);
-			backup[key] = localStorage.getItem(key);
+			if (key && key.indexOf("feed:") === 0) keysToRemove.push(key);
 		}
-		localStorage.clear();
-		try {
-			saveAllLocalStorage();
-		} catch (e) {
-			console.error("Local storage rebuild failed, restoring backup: " + e);
-			for (var k in backup) {
-				try { localStorage.setItem(k, backup[k]); } catch (e2) {}
-			}
-		}
-	} catch(e) { console.error("Local storage clean failed: " + e); }
+		keysToRemove.forEach(function(key) { localStorage.removeItem(key); });
+	} catch (e) {
+		console.error("Feed cache cleanup failed:", e);
+	}
 }
 
 function saveAllLocalStorage() {
@@ -1677,7 +1686,29 @@ function requestText(url, onOk, onFail) {
 		.then(function(resp) {
 			if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
 			var finalUrl = resp.url || url;
-			return resp.text().then(function(text) { return {finalUrl: finalUrl, text: text}; });
+			var length = Number(resp.headers && resp.headers.get('Content-Length')) || 0;
+			if (length > 1024 * 1024) throw new Error('Site icon metadata exceeds 1 MB');
+			if (!resp.body || typeof resp.body.getReader !== 'function') {
+				return resp.text().then(function(text) {
+					if (new Blob([text]).size > 1024 * 1024) throw new Error('Site icon metadata exceeds 1 MB');
+					return {finalUrl: finalUrl, text: text};
+				});
+			}
+			var reader = resp.body.getReader(), chunks = [], total = 0;
+			return reader.read().then(function consume(part) {
+				if (part.done) {
+					var bytes = new Uint8Array(total), offset = 0;
+					chunks.forEach(function(chunk) { bytes.set(chunk, offset); offset += chunk.length; });
+					return {finalUrl: finalUrl, text: new TextDecoder().decode(bytes)};
+				}
+				total += part.value.byteLength;
+				if (total > 1024 * 1024) {
+					reader.cancel().catch(function() {});
+					throw new Error('Site icon metadata exceeds 1 MB');
+				}
+				chunks.push(part.value);
+				return reader.read().then(consume);
+			});
 		})
 		.then(function(r) {
 			clearTimeout(timer);
@@ -1797,7 +1828,14 @@ function ensureFeedIcon(feed) {
 	}
 
 	function finish(url) {
-		if (url) feedIconCache[origin] = {url: url, at: Date.now()};
+		if (url) {
+			var cacheKeys = Object.keys(feedIconCache);
+			if (cacheKeys.length >= 256) {
+				cacheKeys.sort(function(a, b) { return feedIconCache[a].at - feedIconCache[b].at; });
+				delete feedIconCache[cacheKeys[0]];
+			}
+			feedIconCache[origin] = {url: url, at: Date.now()};
+		}
 		var pending = feedIconPending[origin] || [];
 		delete feedIconPending[origin];
 		if (url) {
@@ -1848,22 +1886,23 @@ function feedUpdateCallback(feed, isUpdated) {
 	ensureFeedIcon(feed);
 }
 
+function recalculateFeedStateCounts() {
+	unseenFeedCount = 0;
+	errorFeedCount = 0;
+	(feedInfo.feeds || []).forEach(function(feed) {
+		if (feed.hasUnseen()) unseenFeedCount++;
+		if (feed.error) errorFeedCount++;
+	});
+}
+
 function feedUnseenStateCallback(feed) {
-	if (feed.hasUnseen()) {
-		unseenFeedCount++;
-	} else {
-		unseenFeedCount--;
-	}
+	recalculateFeedStateCounts();
 	setButtonTitle(unseenFeedCount, errorFeedCount);
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
 
 function feedErrorStateCallback(feed) {
-	if (feed.error) {
-		errorFeedCount++;
-	} else {
-		errorFeedCount--;
-	}
+	recalculateFeedStateCounts();
 	setButtonTitle(unseenFeedCount, errorFeedCount);
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
@@ -2130,12 +2169,17 @@ function initGraphics() {
 	canvasContext = canvas.getContext('2d');
 }
 
+var stopAnimTimer = null;
+
 function startAnimate() {
   stopAnimateLoop();
     
   if(options.animateButton) {
     animTimer = setInterval(doAnimate, animDelay);
-    setTimeout(stopAnimate, 2000);
+    stopAnimTimer = setTimeout(function() {
+        stopAnimTimer = null;
+        stopAnimate();
+    }, 2000);
     loopTimer = setTimeout(startAnimate, 20000);
   } else {
 	stopAnimate();
@@ -2146,6 +2190,8 @@ function stopAnimate() {
   if(animTimer != null)
     clearInterval(animTimer);
   animTimer = null;
+  if(stopAnimTimer != null) clearTimeout(stopAnimTimer);
+  stopAnimTimer = null;
 
   notifyAction('setIcon', {path:gfx.src});
 
@@ -2227,26 +2273,8 @@ function clearRssCache() {
         // 条件2（已移除）：原先“只要 feed.error 就重置”会每 15 分钟强制重载，
         // 使 feed.js 的指数退避失效。失败重试已由 endUpdate 的退避 + 到期调度负责。
 
-        // 条件3：expire 远超该订阅自身请求的刷新间隔（可能 TTL/pubDate 异常）
-        // 阈值必须按订阅配置计算，否则“1 天”这类长间隔会被误判为卡住，每 15 分钟被强制重载
-        let expectedInterval = 5 * 60 * 1000;
-        if (feed.refreshTime && feed.refreshTime != "TTL") {
-            expectedInterval = feed.refreshTime * 60 * 1000;
-        } else if (feed.data && feed.data.ttl > 0) {
-            expectedInterval = feed.data.ttl * 60 * 1000;
-        } else if (feed.defaultTtl > 0) {
-            expectedInterval = feed.defaultTtl * 60 * 1000;
-        }
-        const expireLimit = Math.max(expectedInterval * 2, 2 * 60 * 60 * 1000);
-        if (feed.expire && feed.expire.getTime() - now > expireLimit) {
-            isStuck = true;
-        }
-
-        // 条件4：72小时未更新（加null判断）
-        if (!feed.updated || now - feed.updated.getTime() > 72 * 60 * 60 * 1000) {
-            isStuck = true;
-        }
-
+        // 不根据 expire / updated 推断卡死：低频订阅、TTL 与指数退避均可能合法超过数小时。
+        // 只有当前确实处于 updating 且本次请求超时，才重置请求状态。
         if (isStuck) {
             feed.setError(null);                 // 清除错误状态
             feed.expire = new Date(0);           // 强制过期
@@ -2255,12 +2283,8 @@ function clearRssCache() {
             }
             feed.updating = false;               // 解锁更新状态
             feed._loadStartedAt = 0;
-            if (feed.data) {
-                delete feed.data.txtHash;
-                delete feed.data.moreStories;
-            }
-
-            console.warn(`[重置] 卡住的订阅：${feed.name} (${feed.url})`);
+            // 保留 txtHash / moreStories，避免清空缓存命中状态和主页元数据。
+console.warn(`[重置] 卡住的订阅：${feed.name} (${feed.url})`);
             resetCount++;
             try {
                 feed.loadFeed(options.defaultTimeout);
