@@ -128,7 +128,7 @@ function main() {
 	try {
 	setStaticEventListeners();
 	feedContainer.className = closedContainerClass;
-	document.body.onunload = notifyPopupClosed;
+	window.addEventListener("pagehide", notifyPopupClosed, {once: true});
 
 	var styleSheets = document.styleSheets;
 	applyStyleOptions(styleSheets, options);
@@ -139,7 +139,7 @@ function main() {
 	styleSheet.addRule("#feedContainer", "width: " + popupWidth + "px;");
 	styleSheet.addRule(".feedContainer", "max-height: " + popupHeight + "px;");
 	styleSheet.addRule(".feedData", "max-height: " + (popupHeight-dataHeightAdjustment) + "px;");
-	styleSheet.addRule(".item", "padding-bottom: " + densitySettings[options.popupDensity] + "px;");
+	styleSheet.addRule(".item", "padding-bottom: " + (densitySettings[options.popupDensity] ?? 3) + "px;");
 
 	bgBridge.send('checkLocalStorageIntegrity');
 	groups = options.groups;
@@ -877,13 +877,13 @@ function createItemTooltip(item, itemText) {
 }
 
 function setItemToolTip(item, itemText) {
-	//Tooltip creation is a bit heavy, so we make it a JIT operation,
-	//creating only when the mouse is over the item for the first time.
-	createItemTooltip(item, itemText);
-	var tt = item.toolTip;
-	if (tt)
-		itemText.tooltip = tt;
-	itemText.title = item.toolTip
+	// 仅在首次悬停时生成较重的描述文本，避免一次渲染数千条目时同步解析全部描述。
+	if (itemText._rssllTooltipBound) return;
+	itemText._rssllTooltipBound = true;
+	itemText.addEventListener("mouseenter", function() {
+		createItemTooltip(item, itemText);
+		itemText.title = item.toolTip || "";
+	}, {once: true});
 }
 
 function getGroupToolTip(group) {
@@ -1237,7 +1237,7 @@ function setLoadingMsg() {
 }
 
 function setMsg(text) {
-	msg.innerHTML = text;
+	msg.textContent = text == null ? "" : String(text);
 }
 
 function clearMsg() {
@@ -1343,14 +1343,14 @@ function openAllUnseen() {
 
 function openGroupUnread(group) {
 	openCount = 0;
-	for (i in group.feeds) {
+	for (var i = 0; i < group.feeds.length; i++) {
 		openUnread(group.feeds[i]);
 	}
 }
 
 function openGroupUnseen(group) {
 	openCount = 0;
-	for (i in group.feeds) {
+	for (var i = 0; i < group.feeds.length; i++) {
 		openUnseen(group.feeds[i]);
 	}
 }
