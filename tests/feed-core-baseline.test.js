@@ -263,3 +263,74 @@ test('Feed item retention avoids serializing the full map through WASM when no t
   assert.doesNotThrow(() => feed._trimStoredItems());
   assert.deepEqual(Array.from(feed.data.itemGuids), ['a', 'b', 'c']);
 });
+
+test('unchanged Rust source hash skips Feed parsing and returns an unchanged update', () => {
+  const core = loadCore();
+  let parseCalls = 0;
+  let updateResponse;
+  const data = makeData();
+  data.feed.txtHash = 'same-hash';
+  data.testing = {
+    feed: {
+      handleUpdate(response) {
+        updateResponse = response;
+      }
+    }
+  };
+
+  core.handleResponseWithRust(data, '<rss><channel><item/></channel></rss>', {
+    source_hash() {
+      return 'same-hash';
+    },
+    parse_feed_json() {
+      parseCalls++;
+      throw new Error('Parser must not run for an unchanged source');
+    }
+  });
+
+  assert.equal(parseCalls, 0);
+  assert.equal(updateResponse.changed, false);
+  assert.equal(updateResponse.error, undefined);
+});
+
+test('changed Rust source hash is committed after successful parsing', () => {
+  const core = loadCore();
+  let updateResponse;
+  const data = makeData();
+  data.feed.txtHash = 'old-hash';
+  data.testing = {
+    feed: {
+      handleUpdate(response) {
+        updateResponse = response;
+      }
+    }
+  };
+
+  core.handleResponseWithRust(data, '<rss><channel><item/></channel></rss>', {
+    source_hash() {
+      return 'new-hash';
+    },
+    parse_feed_json() {
+      return JSON.stringify({
+        metadata: {
+          feedTitle: 'Rust parsed feed',
+          moreStories: 'https://example.com/',
+          ttl: 30,
+          pubDate: '2026-12-31T00:00:00.000Z'
+        },
+        items: [{
+          guid: 'new-item',
+          title: 'New item',
+          url: 'https://example.com/new',
+          description: 'Body',
+          pubDate: '2026-12-31T00:00:00.000Z'
+        }]
+      });
+    }
+  });
+
+  assert.equal(data.response.feed.txtHash, 'new-hash');
+  assert.deepEqual(Array.from(data.response.feed.itemGuids), ['new-item']);
+  assert.equal(updateResponse.changed, true);
+  assert.equal(updateResponse.error, undefined);
+});
