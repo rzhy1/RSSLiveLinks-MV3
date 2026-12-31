@@ -332,9 +332,14 @@ function internalLoadBookmarkFolder(feed, folder, doneFunction) {
 	if (items.length <= 0) {
 		finishedBookmarkUpdate(doneData);
 	} else {
-		for (var i = 0; i < items.length; ++i) {
-			createBookmark(folder.id, items[i], i, doneData);
-		}
+		// 固定 index 必须串行创建，避免多个异步 create 互相覆盖插入位置。
+		var createNext = function(index) {
+			if (index >= items.length) return;
+			createBookmark(folder.id, items[index], index, doneData, "create", function() {
+				createNext(index + 1);
+			});
+		};
+		createNext(0);
 	}
 }
 
