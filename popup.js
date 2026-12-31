@@ -107,6 +107,17 @@ function onFeedSync(msg) {
 
 function onTabFeedsSync(msg) {
 	tabFeedsByURL = msg.tabFeedsByURL || {};
+	if (typeof availableFeedsTitle !== "undefined" && availableFeedsTitle) {
+		setAvailableTitle();
+	}
+	// 已展开的“可用源”列表必须同步重建，不能只更新后台数据副本。
+	if (typeof availableDataContainer !== "undefined" && availableDataContainer && !availableDataContainer.empty) {
+		while (availableDataContainer.firstChild) {
+			availableDataContainer.removeChild(availableDataContainer.firstChild);
+		}
+		availableDataContainer.empty = true;
+		buildAvailableFeeds(availableDataContainer);
+	}
 }
 
 // Report popup closure (plus any displayed-but-unseen items) to the background
