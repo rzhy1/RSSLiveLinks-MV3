@@ -91,6 +91,17 @@ function handleResponseWithRust(data, txt, rust) {
     try {
         if (!txt || txt.trim() === '') throw new Error("Received empty response from server.");
         var cleaned = (txt.charCodeAt(0) === 0xFEFF ? txt.substring(1) : txt).trim();
+        // Hash before parsing: unchanged feeds should not pay the full XML/JSON
+        // parsing and object-allocation cost on every refresh. Do not commit the
+        // new hash until parsing succeeds, so the legacy fallback can still run.
+        var rustHash = typeof rust.source_hash === 'function'
+            ? rust.source_hash(cleaned)
+            : null;
+        if (rustHash && data.feed && data.feed.txtHash === rustHash) {
+            endUpdate(data, false);
+            return;
+        }
+
         var parsed;
         try {
             parsed = JSON.parse(rust.parse_feed_json(
@@ -115,7 +126,11 @@ function handleResponseWithRust(data, txt, rust) {
             handleResponseLegacy(data, null, txt);
             return;
         }
-        if (!hasContentChanged(data, cleaned, null)) {
+        // Keep the hash update after successful Rust parsing. If parsing is
+        // rejected above, handleResponseLegacy() must still see the old hash.
+        if (rustHash) {
+            data.response.feed.txtHash = rustHash;
+        } else if (!hasContentChanged(data, cleaned, null)) {
             endUpdate(data, false);
             return;
         }
