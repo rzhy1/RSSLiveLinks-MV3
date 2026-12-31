@@ -75,7 +75,13 @@ function buildCustomProxyService(template) {
 }
 
 function setCustomCorsProxy(template) {
-    var service = buildCustomProxyService(template);
+    var service;
+    try {
+        service = buildCustomProxyService(template);
+    } catch (error) {
+        console.warn("Ignoring invalid custom CORS proxy configuration:", error);
+        service = null;
+    }
     var nextServices = CORS_PROXY_SERVICES.filter(function(item) { return item.name !== "custom"; });
     customCorsProxyTemplate = service ? String(template).trim() : "";
     if (service) {
