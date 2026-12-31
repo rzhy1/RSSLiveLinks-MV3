@@ -67,6 +67,24 @@ jobs:
             --out-dir target/node-bindings \
             --out-name rssll_wasm \
             target/wasm32-unknown-unknown/release/rssll_wasm.wasm
+      - name: Report generated WASM asset sizes
+        shell: bash
+        run: |
+          {
+            echo "### Generated WASM asset sizes"
+            echo
+            echo "| File | Raw size | Gzip size |"
+            echo "|---|---:|---:|"
+            for file in wasm/rssll_wasm.js wasm/rssll_wasm_bg.wasm; do
+              raw_bytes=$(wc -c < "$file" | tr -d ' ')
+              gzip_bytes=$(gzip -n -c "$file" | wc -c | tr -d ' ')
+              printf '| %s | %s bytes | %s bytes |\n' "$file" "$raw_bytes" "$gzip_bytes"
+            done
+            total_raw=$(wc -c < wasm/rssll_wasm.js)
+            wasm_raw=$(wc -c < wasm/rssll_wasm_bg.wasm)
+            printf '\nWASM binary: %s bytes (%.2f KiB)\n' "$wasm_raw" "$(awk -v n="$wasm_raw" 'BEGIN { print n / 1024 }')"
+            printf 'Combined raw assets: %s bytes\n' "$((total_raw + wasm_raw))"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run compiled WASM parity tests
         run: node --test tests/wasm-core.test.js
       - name: Validate generated and extension JavaScript
