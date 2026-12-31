@@ -1066,7 +1066,10 @@ function doImport(replace) {
 						importPromise.then(finish, function() { finish(false); });
 						return;
 					} else if (firstChar == '<') {
-						finish(importOPML(replace, text));
+						importOPML(replace, text).then(finish).catch(function(err) {
+							console.error("OPML import failed:", err);
+							finish(false);
+						});
 					} else {
 						alert("The import data does not appear to be JSON or XML");
 						finish(false);
@@ -1113,10 +1116,10 @@ function importMerge(data) {
 	});
 }
 
-function importOPML(replace, data) {
+async function importOPML(replace, data) {
 	var ok = false;
 	try {
-		save_options();
+		if (await save_options() === false) return false;
 		var added = 0;
 		var txt = trim11(data);
 		if (txt.length > 0) {
