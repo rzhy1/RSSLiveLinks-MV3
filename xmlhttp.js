@@ -60,6 +60,7 @@ var customCorsProxyTemplate = "";
 function buildCustomProxyService(template) {
     var value = String(template || "").trim();
     if (!value) return null;
+    if (!/^https?:\/\//i.test(value)) throw new Error("Custom CORS proxy must use http:// or https://");
     return {
         name: 'custom',
         thirdParty: false,
@@ -229,11 +230,11 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
         return;
     }
     const cooldownUntil = this.failedUntil.get(url) || 0;
-    if (cooldownUntil > Date.now() && priorityScore <= 0) {
+    if (cooldownUntil > Date.now() && priority !== true) {
         failFunc(context, 'Feed is cooling down after HTTP 404/410; retry available in ' + Math.ceil((cooldownUntil - Date.now()) / 1000) + ' seconds');
         return;
     }
-    if (priorityScore > 0) this.failedUntil.delete(url);
+    if (priority === true) this.failedUntil.delete(url);
     // GitHub 订阅（开关开启时）固定 gh-proxy.com -> 直连 -> CORS 代理，共三次尝试；
     // 其他订阅是 直连 -> CORS 代理，代理偏好沿用历史记录。
     // GitHub 不沿用历史“代理优先”，每次都从 gh-proxy 开始。
@@ -386,7 +387,7 @@ XMLHttpRequestor.prototype._buildRequestUrl = function() {
         // 代理地址里这个参数会落到“被代理的目标地址”上，导致 GitHub 每次都视为
         // 新 URL 而返回完整内容（无法 304/无法被代理缓存），白耗两边流量。
         // 内容是否变化的判断本来就靠 source_hash，不依赖缓存击穿。
-        requestUrl += (requestUrl.indexOf('?') === -1 ? '?' : '&') + '_rssll_ts=' + Date.now();
+        // 不改写订阅 URL，避免破坏带签名的查询参数。
     }
     this.effectiveUrl = requestUrl;
     return requestUrl;
@@ -424,9 +425,8 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
             this._fail(errMessage);
             return;
         }
-        // 网络错误、超时及网关错误（如 520/522）仍允许 XHR/代理回退。
-        console.warn(`Direct fetch failed for ${url}: ${errMessage}; retrying with XHR`);
-        this._runXhr();
+        console.warn(`Direct fetch failed for ${url}: ${errMessage}; continuing with proxy fallback`);
+        this.handleFailure(errMessage, true);
     };
 
     try {
@@ -469,10 +469,11 @@ XMLHttpRequestor.prototype._runXhr = function() {
         xhr.responseType = 'text';
         
         const timeoutSeconds = parseInt(timeout, 10);
+        const effectiveTimeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : 45;
         // 超时值缺失/非法时绝不能设为 0（0 表示"永不超时"）。一旦连接挂起，
         // 该请求会永久占用一个并发槽位，4 次之后整个刷新队列停摆，
         // 表现为"怎么刷新都失败，只有重启扩展才恢复"。
-        xhr.timeout = (timeoutSeconds > 0 ? timeoutSeconds : 45) * 1000;
+        xhr.timeout = effectiveTimeoutSeconds * 1000;
         
         // 不发送 Cache-Control / Pragma 自定义头：
         // 它们会让请求变成"非简单请求"，部分代理/网关（实测 ZeroOmega + Clash 链路）
@@ -502,7 +503,7 @@ XMLHttpRequestor.prototype._runXhr = function() {
         };
         xhr.onerror = () => { recordAttempt("Network request failed"); this.handleFailure("Network request failed", true); };
         xhr.ontimeout = () => {
-            const reason = `Timed out after ${timeoutSeconds} seconds`;
+            const reason = `Timed out after ${effectiveTimeoutSeconds} seconds`;
             recordAttempt(reason); this.handleFailure(reason, true);
         };
         xhr.onabort = () => { recordAttempt("Request aborted"); this.handleFailure("Request aborted", true); };
@@ -528,8 +529,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     // 但代理自己返回的 404/410 不代表源站资源失效（gh-proxy 对不支持的路径会回 404），
     // 只有直连拿到 404/410 才终止整条链路。
     const lastAttempt = this.requestData.attemptHistory[this.requestData.attemptHistory.length - 1];
-    if (lastAttempt && (lastAttempt.status === 429
-        || (!isProxied && (lastAttempt.status === 404 || lastAttempt.status === 410)))) {
+    if (lastAttempt && !isProxied && (lastAttempt.status === 404 || lastAttempt.status === 410 || lastAttempt.status === 429)) {
         this._fail(errorMessage);
         return;
     }
