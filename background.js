@@ -444,16 +444,15 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
         return {
             'Accept': feedAccept + ', text/html;q=0.9, */*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            'User-Agent': ua,
-            'Origin': urlObj.origin,
-            'Referer': urlObj.origin + '/'
+            // User-Agent / Origin / Referer 是浏览器控制或非简单请求头，不由扩展伪造。
+            // Accept 与 Accept-Language 足以表达订阅探测意图。
         };
     }
 
     // ============ 探测主逻辑 ============
 
     // 跳过已知的 feed hosting 域名（它们的 feed 路径不通用）
-    const skipHostPatterns = /\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm)/i;
+    const skipHostPatterns = /(^localhost$|^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|\.local$|\.(pinecast|soundcloud|podomatic|podbean|libsyn|buzzsprout|megaphone\.fm|transistor\.fm))/i;
     if (skipHostPatterns.test(origin)) {
         console.log(`[PROBE] Skipping common-path probe for podcast hosting domain: ${origin}`);
         return found;
@@ -1059,6 +1058,8 @@ function handleBridgeCall(request, sendResponse) {
 			}).filter(Boolean);
 			selectedFeeds = prioritizeFeedsByHistoricalDuration(selectedFeeds);
 			selectedFeeds.forEach(function(feed) {
+				// 使旧请求响应失效，避免它覆盖本次手动重启产生的新状态。
+				feed._requestGeneration = (feed._requestGeneration || 0) + 1;
 				// A/B 两组仅改变批量队列顺序；超时、重试、代理回退与并发上限完全共用。
 				feed.updating = false;
 				feed._loadStartedAt = 0;
@@ -1370,23 +1371,17 @@ function changeMaxConcurrentRequests(num) {
 }
 
 function cleanLocalStorage() {
+	// 只清理由当前订阅生成的 feed:<url> 缓存；订阅、设置、已读状态及书签映射均保留。
 	try {
-		// 先备份：清空后若重建抛错（配额满等），立即还原，避免丢订阅与设置
-		var backup = {};
+		var keysToRemove = [];
 		for (var i = 0; i < localStorage.length; ++i) {
 			var key = localStorage.key(i);
-			backup[key] = localStorage.getItem(key);
+			if (key && key.indexOf("feed:") === 0) keysToRemove.push(key);
 		}
-		localStorage.clear();
-		try {
-			saveAllLocalStorage();
-		} catch (e) {
-			console.error("Local storage rebuild failed, restoring backup: " + e);
-			for (var k in backup) {
-				try { localStorage.setItem(k, backup[k]); } catch (e2) {}
-			}
-		}
-	} catch(e) { console.error("Local storage clean failed: " + e); }
+		keysToRemove.forEach(function(key) { localStorage.removeItem(key); });
+	} catch (e) {
+		console.error("Feed cache cleanup failed:", e);
+	}
 }
 
 function saveAllLocalStorage() {
@@ -1677,7 +1672,29 @@ function requestText(url, onOk, onFail) {
 		.then(function(resp) {
 			if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
 			var finalUrl = resp.url || url;
-			return resp.text().then(function(text) { return {finalUrl: finalUrl, text: text}; });
+			var length = Number(resp.headers && resp.headers.get('Content-Length')) || 0;
+			if (length > 1024 * 1024) throw new Error('Site icon metadata exceeds 1 MB');
+			if (!resp.body || typeof resp.body.getReader !== 'function') {
+				return resp.text().then(function(text) {
+					if (new Blob([text]).size > 1024 * 1024) throw new Error('Site icon metadata exceeds 1 MB');
+					return {finalUrl: finalUrl, text: text};
+				});
+			}
+			var reader = resp.body.getReader(), chunks = [], total = 0;
+			return reader.read().then(function consume(part) {
+				if (part.done) {
+					var bytes = new Uint8Array(total), offset = 0;
+					chunks.forEach(function(chunk) { bytes.set(chunk, offset); offset += chunk.length; });
+					return {finalUrl: finalUrl, text: new TextDecoder().decode(bytes)};
+				}
+				total += part.value.byteLength;
+				if (total > 1024 * 1024) {
+					reader.cancel().catch(function() {});
+					throw new Error('Site icon metadata exceeds 1 MB');
+				}
+				chunks.push(part.value);
+				return reader.read().then(consume);
+			});
 		})
 		.then(function(r) {
 			clearTimeout(timer);
@@ -1848,22 +1865,23 @@ function feedUpdateCallback(feed, isUpdated) {
 	ensureFeedIcon(feed);
 }
 
+function recalculateFeedStateCounts() {
+	unseenFeedCount = 0;
+	errorFeedCount = 0;
+	(feedInfo.feeds || []).forEach(function(feed) {
+		if (feed.hasUnseen()) unseenFeedCount++;
+		if (feed.error) errorFeedCount++;
+	});
+}
+
 function feedUnseenStateCallback(feed) {
-	if (feed.hasUnseen()) {
-		unseenFeedCount++;
-	} else {
-		unseenFeedCount--;
-	}
+	recalculateFeedStateCounts();
 	setButtonTitle(unseenFeedCount, errorFeedCount);
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
 
 function feedErrorStateCallback(feed) {
-	if (feed.error) {
-		errorFeedCount++;
-	} else {
-		errorFeedCount--;
-	}
+	recalculateFeedStateCounts();
 	setButtonTitle(unseenFeedCount, errorFeedCount);
 	pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(feed, {includeItems: false}), isUpdated: false});
 }
@@ -2130,12 +2148,17 @@ function initGraphics() {
 	canvasContext = canvas.getContext('2d');
 }
 
+var stopAnimTimer = null;
+
 function startAnimate() {
   stopAnimateLoop();
     
   if(options.animateButton) {
     animTimer = setInterval(doAnimate, animDelay);
-    setTimeout(stopAnimate, 2000);
+    stopAnimTimer = setTimeout(function() {
+        stopAnimTimer = null;
+        stopAnimate();
+    }, 2000);
     loopTimer = setTimeout(startAnimate, 20000);
   } else {
 	stopAnimate();
@@ -2146,6 +2169,8 @@ function stopAnimate() {
   if(animTimer != null)
     clearInterval(animTimer);
   animTimer = null;
+  if(stopAnimTimer != null) clearTimeout(stopAnimTimer);
+  stopAnimTimer = null;
 
   notifyAction('setIcon', {path:gfx.src});
 
