@@ -195,7 +195,9 @@ elements = [
 function i18nInit() {
 
 	elements.forEach(function(def) {
-		var el = (def.element == "document" ? document : document.getElementById(def.element));
+		var el = (def.element == "document" ? document
+			: (def.element == "documentElement" ? document.documentElement
+				: document.getElementById(def.element)));
 		if (el) {
 			el[def.attr] = chrome.i18n.getMessage(def.msg);
 		}

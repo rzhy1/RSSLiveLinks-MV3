@@ -224,7 +224,10 @@ Feed.prototype._init = function() {
 Feed.prototype.setExpireTimeTTL = function() {
     var rust = (typeof window !== 'undefined') ? window.RSSLLRust : null;
     if (rust && rust.calculate_expire_time_ms_wasm) {
-        var pubDateMs = this.data.pubDate ? new Date(this.data.pubDate.toString()).getTime() : null;
+        // 解析失败会得到 NaN，进而让 expire 成为 Invalid Date，
+        // 之后 expire.getTime() < now 恒为假 → 该源静默停止自动刷新
+        var rawPubDateMs = this.data.pubDate ? new Date(this.data.pubDate.toString()).getTime() : null;
+        var pubDateMs = Number.isFinite(rawPubDateMs) ? rawPubDateMs : null;
         var expireMs = rust.calculate_expire_time_ms_wasm(
             this.updated.getTime(), pubDateMs,
             Number(this.data.ttl) || 0, Number(this.defaultTtl) || 0,
@@ -242,10 +245,12 @@ Feed.prototype.setExpireTimeTTL = function() {
 	var now = new Date();
 	if (this.data.pubDate) {
 		var myPubDate = new Date(this.data.pubDate.toString());
-		myPubDate.setTime(myPubDate.getTime() + (60000 * ittl));
-		if (myPubDate.getTime() > now.getTime()) {
-			this.expire = myPubDate;
-			return;
+		if (!isNaN(myPubDate.getTime())) {
+			myPubDate.setTime(myPubDate.getTime() + (60000 * ittl));
+			if (myPubDate.getTime() > now.getTime()) {
+				this.expire = myPubDate;
+				return;
+			}
 		}
 	} 
 	now.setTime(this.updated.getTime()+(60000 * ittl));
@@ -478,11 +483,11 @@ Feed.prototype.populate = function(data) {
 	var deletedItems = newData.deletedItems;
     var deletedStateEntries = [];
 
-	if (newData.faviconURL && newData.faviconURL != this.imageSrc) {
+	if (newData.faviconURL && /^https?:\/\//i.test(newData.faviconURL) && newData.faviconURL != this.imageSrc) {
 		var im = new Image();
-		im.src = newData.faviconURL;
 		var imfeed = this;
 		im.onload=function() {
+			im.onload = im.onerror = null;
 			if (imfeed.image && imfeed.image.parentNode) {
 				imfeed.image.src = im.src;
 			}
@@ -491,6 +496,11 @@ Feed.prototype.populate = function(data) {
 				pushToPopup({type: 'rssll_event', event: 'feedSync', feed: serializeFeed(imfeed, {includeItems: false}), isUpdated: false});
 			}
 		}
+		// 图标地址不可用（404/超时）时释放引用，避免一直挂着加载中的 Image
+		im.onerror = function() {
+			im.onload = im.onerror = null;
+		};
+		im.src = newData.faviconURL;
 	}
 
 	/*
@@ -516,6 +526,16 @@ Feed.prototype.populate = function(data) {
 		this.maxItemsSize = this.itemsSize;
 	}
 	this._trimStoredItems();
+	if (this.changesUnseen && newData.itemGuids && newData.itemsByGuid) {
+		// 内容被修改的条目重新标记为未查看（选项页“内容变化时重新标记”开关）
+		for (var csIdx = 0; csIdx < newData.itemGuids.length; ++csIdx) {
+			var csGuid = newData.itemGuids[csIdx];
+			var csItem = newData.itemsByGuid[csGuid];
+			if (csItem && csItem.modified) {
+				this._seenStates[csGuid] = 0;
+			}
+		}
+	}
 	this._setState();
 	this.deletedSeenStates.trim(this.maxItemsSize);
 }

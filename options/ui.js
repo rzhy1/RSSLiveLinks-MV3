@@ -136,17 +136,18 @@ function updateStatus(text, timeout) {
 	}
 }
 
-function checkNumeric()
+function checkNumeric(evt)
 {
-	// Get ASCII value of key that user pressed
-	var key = window.event.keyCode;
-
-	// Was key that was pressed a numeric character (0-9)?
-	if ( key > 47 && key < 58 )
-		return; // if so, do nothing
-	else
-		window.event.returnValue = null; // otherwise, 
-	// discard character
+	// 旧实现依赖已废弃的 window.event.returnValue，且在 change 事件上拿不到 keyCode。
+	// 改为直接清洗输入值：只保留数字。
+	var target = (evt && evt.target) || (window.event && window.event.target);
+	if (!target || typeof target.value !== 'string') {
+		return;
+	}
+	var digits = target.value.replace(/[^0-9]/g, '');
+	if (digits !== target.value) {
+		target.value = digits;
+	}
 }
 
 function setRange(element, value) {
@@ -156,8 +157,14 @@ function setRange(element, value) {
 	} else {
 		setElement = true;
 	}
-	var iValue = parseInt(value);
-	var text;
+	var iValue = parseInt(value, 10);
+	if (isNaN(iValue)) {
+		// 文本框被清空等非法输入：回退到元素当前值，别把 NaN 写进控件
+		iValue = parseInt(element.value, 10);
+		if (isNaN(iValue)) {
+			return;
+		}
+	}
 	if (element.type == "range") {
 		var text = element.nextElementSibling;
 		if (text.type == "text") {

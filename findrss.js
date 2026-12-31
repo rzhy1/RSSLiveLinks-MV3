@@ -104,8 +104,10 @@
         // ============================================================
         const docTag = (document.documentElement?.tagName || '').toLowerCase();
         if (docTag === 'rss' || docTag === 'feed' || docTag === 'rdf') {
-            const content = document.documentElement.outerHTML;
-            const title = extractTitle(content, true);
+            // 直接从 XML DOM 取标题：不再把整份（可能几 MB 的）XML 序列化成字符串
+            const titleNode = document.querySelector('channel > title, feed > title, title');
+            const title = ((titleNode && titleNode.textContent) || '').trim() ||
+                document.title || location.hostname;
             log('Detected feed via documentElement tag:', docTag);
             sendCandidates([{ name: title, url: location.href, isDirect: true }]);
             return true;
@@ -238,6 +240,9 @@
             
             try {
                 const url = new URL(href, location.href).href;
+                if (!/^https?:$/i.test(new URL(url).protocol)) {
+                    return;
+                }
                 
                 if (isExcludedUrl(url)) {
                     log('Excluding sitemap/manifest link');
@@ -259,6 +264,9 @@
             if (/(rss|atom|feed)/.test(type) && href) {
                 try {
                     const url = new URL(href, location.href).href;
+                    if (!/^https?:$/i.test(new URL(url).protocol)) {
+                        return;
+                    }
                     
                     if (isExcludedUrl(url)) {
                         log('Excluding sitemap/manifest meta link');

@@ -42,6 +42,8 @@ function setStaticEventHandlers() {
 		}
 	}, false);
 	feedNameText.addEventListener("keyup", validateInput, false);
+	// 粘贴（不触发 keyup）也要能及时启用保存按钮
+	feedNameText.addEventListener("input", validateInput, false);
 	saveButton.addEventListener("click", save, false);
 	closeButton.addEventListener("click", closeWindow, false);
 }
@@ -97,7 +99,17 @@ function addsubscription(state)
 
 	var feeds = state.feeds;
 	var feedsByURL = state.feedsByURL;
-	url = decodeURIComponent(location.search.substring(1));
+	try {
+		url = decodeURIComponent(location.search.substring(1));
+	} catch (e) {
+		// 非法的百分号转义会让整个页面崩掉，退回原始字符串
+		url = location.search.substring(1);
+	}
+	if (!/^https?:\/\//i.test(url)) {
+		console.warn("subscribe: rejecting non-http(s) url:", url);
+		closeWindow();
+		return;
+	}
 	tabFeedForURL = state.tabFeedsByURL[url];
 	urlLabel.innerText = chrome.i18n.getMessage("opt_feedUrlLabel");;
 	urlText.innerText = url;
@@ -120,7 +132,7 @@ function addsubscription(state)
  * Validates the input in the form.
  */
 function validateInput() {
-	var valid = feedNameText.value.length > 0;
+	var valid = feedNameText.value.trim().length > 0;
 	saveButton.disabled = !valid;
 }
 
@@ -134,7 +146,7 @@ function save() {
 			myFeedDetail[key] = tabFeedForURL.feed[key];
 		}
 	}
-	myFeedDetail.name = feedNameText.value;
+	myFeedDetail.name = feedNameText.value.trim();
 	myFeedDetail.useBookmarkFolder = useBookmarkFolder.checked;
 	myFeedDetail.autoopenNew = autoopenNew.checked;
 	myFeedDetail.url = url;
