@@ -1312,3 +1312,125 @@ function fsError(hd, e) {
 	};
 	console.error(hd + ': ' + msg);
 }
+
+// 订阅/分组列表的首字母快速定位：点选列表后直接敲字母/数字，
+// 跳到以该字符开头的第一条；连续敲同一个键在同首字符的条目间循环。
+// 监听放在 document 上：点过消息行后焦点未必落在列表容器上，
+// 只有容器级监听会导致“敲字母没反应”。
+function initListTypeAhead() {
+	var boxes = [];
+	["subscribedScroll", "groupScroll"].forEach(function(id) {
+		var scrollBox = document.getElementById(id);
+		if (scrollBox) {
+			if (!scrollBox.hasAttribute("tabindex")) {
+				scrollBox.setAttribute("tabindex", "0");
+			}
+			boxes.push(scrollBox);
+		}
+	});
+	if (boxes.length === 0) {
+		return;
+	}
+
+	var state = {
+		box: null,
+		lastKey: "",
+		cycle: -1,
+		timer: null
+	};
+	var hoveredBox = null;
+	boxes.forEach(function(box) {
+		box.addEventListener("mouseover", function() { hoveredBox = box; }, false);
+		box.addEventListener("mouseleave", function() {
+			if (hoveredBox === box) { hoveredBox = null; }
+		}, false);
+	});
+
+	function isEditable(el) {
+		if (!el || el.nodeType !== 1) {
+			return false;
+		}
+		var tag = el.tagName;
+		return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
+	}
+
+	function pickBox() {
+		var active = document.activeElement;
+		for (var i = 0; i < boxes.length; ++i) {
+			if (active && (active === boxes[i] || boxes[i].contains(active))) {
+				return boxes[i];
+			}
+		}
+		if (hoveredBox && hoveredBox.offsetParent !== null) {
+			return hoveredBox;
+		}
+		// 都没有时退回到当前可见、且有条目的那个列表
+		for (var j = 0; j < boxes.length; ++j) {
+			if (boxes[j].offsetParent !== null && boxes[j].querySelector("div.rowDiv")) {
+				return boxes[j];
+			}
+		}
+		return null;
+	}
+
+	document.addEventListener("keydown", function(evt) {
+		if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.isComposing || evt.defaultPrevented) {
+			return;
+		}
+		if (isEditable(evt.target) || isEditable(document.activeElement)) {
+			return;
+		}
+		var key = evt.key;
+		if (!key || key.length !== 1) {
+			return;
+		}
+		key = key.toUpperCase();
+		if (!/[0-9A-Z\u4e00-\u9fa5]/.test(key)) {
+			return;
+		}
+		var box = pickBox();
+		if (!box) {
+			return;
+		}
+		var rows = box.querySelectorAll("div.rowDiv, div.selectedRowDiv, div.greyedRowDiv");
+		var matches = [];
+		for (var i = 0; i < rows.length; ++i) {
+			var nameDiv = rows[i].nameDiv || rows[i];
+			var text = (nameDiv.innerText || nameDiv.textContent || "").replace(/^\s+/, "");
+			if (text && text.charAt(0).toUpperCase() === key) {
+				matches.push(rows[i]);
+			}
+		}
+		if (matches.length === 0) {
+			return;
+		}
+		evt.preventDefault();
+		// 只在换列表或换键时从头开始；同一个键一直按就在同首字符的条目间循环
+		if (box !== state.box || key !== state.lastKey) {
+			state.cycle = -1;
+		}
+		state.box = box;
+		state.lastKey = key;
+		state.cycle = (state.cycle + 1) % matches.length;
+
+		var target = matches[state.cycle];
+		if (typeof target.scrollIntoView === "function") {
+			target.scrollIntoView({block: "nearest"});
+		}
+		if (state.timer) {
+			clearTimeout(state.timer);
+		}
+		var previous = document.querySelector(".typeAheadHit");
+		if (previous) {
+			previous.classList.remove("typeAheadHit");
+		}
+		target.classList.add("typeAheadHit");
+		state.timer = setTimeout(function() {
+			target.classList.remove("typeAheadHit");
+		}, 900);
+	}, false);
+}
+
+window.addEventListener("load", function() {
+	initListTypeAhead();
+}, false);
