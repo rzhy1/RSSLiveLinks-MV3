@@ -304,8 +304,61 @@ function populateFromXML (data, doc, txt, txtHash) {
 	return changed;
 }
 
+function isYouTubeDataApiResponse(jsonData) {
+    if (!jsonData || typeof jsonData !== 'object') return false;
+    if (jsonData.kind === 'youtube#playlistItemListResponse') return true;
+    return Array.isArray(jsonData.items) && jsonData.items.some(function (item) {
+        return !!(item && (
+            (item.snippet && item.snippet.resourceId && item.snippet.resourceId.videoId) ||
+            (item.contentDetails && item.contentDetails.videoId)
+        ));
+    });
+}
+
+function populateFromYouTubeDataAPI(data, jsonData) {
+    var responseFeed = data.response.feed;
+    var playlistId = '';
+    try {
+        playlistId = new URL(data.url).searchParams.get('playlistId') || '';
+    } catch (e) { /* malformed URL: retain a generic YouTube playlist link */ }
+    responseFeed.feedTitle = 'YouTube playlist';
+    var newItems = (jsonData.items || []).map(function (itemJSON) {
+        var snippet = itemJSON && itemJSON.snippet ? itemJSON.snippet : {};
+        var videoId = (snippet.resourceId && snippet.resourceId.videoId) ||
+            (itemJSON.contentDetails && itemJSON.contentDetails.videoId);
+        if (!videoId) return null;
+        if (responseFeed.feedTitle === 'YouTube playlist' && snippet.channelTitle) {
+            responseFeed.feedTitle = 'YouTube - ' + trim11(snippet.channelTitle);
+        }
+        var title = trim11(snippet.title || 'Untitled YouTube video');
+        return {
+            guid: 'youtube:video:' + videoId,
+            title: title || 'Untitled YouTube video',
+            url: 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoId),
+            description: truncateDescription(snippet.description || ''),
+            pubDate: snippet.publishedAt ||
+                (itemJSON.contentDetails && itemJSON.contentDetails.videoPublishedAt) || new Date()
+        };
+    }).filter(Boolean);
+    responseFeed.moreStories = playlistId
+        ? 'https://www.youtube.com/playlist?list=' + encodeURIComponent(playlistId)
+        : 'https://www.youtube.com/';
+    responseFeed.faviconURL = 'https://www.youtube.com/favicon.ico';
+    responseFeed.ttl = 0;
+    responseFeed.pubDate = newItems.length && newItems[0].pubDate
+        ? createDate(newItems[0].pubDate) : new Date();
+    return processItems(data, newItems);
+}
+
 function populateFromJSON(data, jsonData, txt, txtHash) {
+    // 不把任意 JSON API 错当成 JSON Feed，避免空解析覆盖已有订阅条目。
+    var isYouTube = isYouTubeDataApiResponse(jsonData);
+    if (!isYouTube && (!jsonData || !Array.isArray(jsonData.items))) {
+        throw new Error('Unsupported JSON response: expected JSON Feed or YouTube playlistItems API data.');
+    }
     if (!hasContentChanged(data, txt, txtHash)) return false;
+    if (isYouTube) return populateFromYouTubeDataAPI(data, jsonData);
+
     var responseFeed = data.response.feed;
     responseFeed.feedTitle = jsonData.title || "Unknown Feed";
     responseFeed.moreStories = jsonData.home_page_url || getRootURL(data.url);
@@ -315,12 +368,12 @@ function populateFromJSON(data, jsonData, txt, txtHash) {
         responseFeed.faviconURL = getRootURL(responseFeed.moreStories) + "/favicon.ico";
     }
     responseFeed.ttl = 0;
-    if (jsonData.items && jsonData.items.length > 0 && jsonData.items[0].date_published) {
+    if (jsonData.items.length > 0 && jsonData.items[0].date_published) {
         responseFeed.pubDate = createDate(jsonData.items[0].date_published);
     } else {
         responseFeed.pubDate = new Date();
     }
-    var newItems = (jsonData.items || []).map(itemJSON => getFeedItemFromJSON(itemJSON));
+    var newItems = jsonData.items.map(itemJSON => getFeedItemFromJSON(itemJSON));
     return processItems(data, newItems);
 }
 
