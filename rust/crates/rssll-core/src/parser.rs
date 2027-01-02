@@ -40,13 +40,21 @@ pub fn parse_feed(
 fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParseError> {
     let root: Value = serde_json::from_str(source)
         .map_err(|error| FeedParseError(format!("JSON Parsing Error: {error}")))?;
+    if is_youtube_playlist_response(&root) {
+        return parse_youtube_playlist_items(&root, feed_url);
+    }
+    let is_json_feed = root.get("version").and_then(Value::as_str)
+        .is_some_and(|version| version.starts_with("https://jsonfeed.org/version/"))
+        || root.get("items").and_then(Value::as_array).is_some();
+    if !is_json_feed {
+        return Err(FeedParseError("Unsupported JSON response: expected JSON Feed or YouTube playlistItems API data.".into()));
+    }
     let title = json_string(root.get("title")).filter(|value| !value.is_empty()).unwrap_or_else(|| "Unknown Feed".into());
     let home = json_string(root.get("home_page_url")).filter(|value| !value.is_empty())
         .unwrap_or_else(|| root_url_legacy(feed_url));
     let icon = json_string(root.get("icon")).filter(|value| !value.is_empty())
         .or_else(|| json_string(root.get("favicon")).filter(|value| !value.is_empty()))
-        .map(|value| resolve_url(&value, feed_url))
-        .filter(|value| !value.is_empty())
+        .map(|value| resolve_url(&value, feed_url)).filter(|value| !value.is_empty())
         .or_else(|| Some(format!("{}/favicon.ico", root_url_legacy(&home))));
     let items_value = root.get("items").and_then(Value::as_array);
     let mut items = Vec::new();
@@ -57,34 +65,71 @@ fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParse
                 .or_else(|| json_string(value.get("external_url")).filter(|value| !value.is_empty()));
             let description = json_string(value.get("content_html")).filter(|value| !value.is_empty())
                 .or_else(|| json_string(value.get("content_text")).filter(|value| !value.is_empty()))
-                .or_else(|| json_string(value.get("summary")).filter(|value| !value.is_empty()))
-                .unwrap_or_default();
-            let guid = json_string(value.get("id"))
-                .filter(|value| !value.is_empty())
-                .or_else(|| url.clone())
-                .unwrap_or_else(|| format!("gen:no-id|{title}"));
+                .or_else(|| json_string(value.get("summary")).filter(|value| !value.is_empty())).unwrap_or_default();
+            let guid = json_string(value.get("id")).filter(|value| !value.is_empty())
+                .or_else(|| url.clone()).unwrap_or_else(|| format!("gen:no-id|{title}"));
             items.push(FeedItem {
-                guid,
-                title: Some(trim11(&title)),
-                url,
+                guid, title: Some(trim11(&title)), url,
                 description: truncate_description(&description),
                 pub_date: json_string(value.get("date_published")),
-                added: None,
-                modified: None,
+                added: None, modified: None,
             });
         }
     }
     let pub_date = items.first().and_then(|item| item.pub_date.clone());
-    Ok(ParsedFeed {
-        metadata: FeedMetadata {
-            feed_title: Some(title),
-            more_stories: Some(home),
-            favicon_url: icon,
-            ttl: 0,
-            pub_date,
-        },
-        items,
-    })
+    Ok(ParsedFeed { metadata: FeedMetadata {
+        feed_title: Some(title), more_stories: Some(home), favicon_url: icon, ttl: 0, pub_date,
+    }, items })
+}
+
+fn is_youtube_playlist_response(root: &Value) -> bool {
+    root.get("kind").and_then(Value::as_str) == Some("youtube#playlistItemListResponse")
+        || root.get("items").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| {
+            item.get("snippet").and_then(|snippet| snippet.get("resourceId"))
+                .and_then(|resource| resource.get("videoId")).and_then(Value::as_str).is_some()
+                || item.get("contentDetails").and_then(|details| details.get("videoId"))
+                    .and_then(Value::as_str).is_some()
+        }))
+}
+
+fn parse_youtube_playlist_items(root: &Value, feed_url: &str) -> Result<ParsedFeed, FeedParseError> {
+    let values = root.get("items").and_then(Value::as_array)
+        .ok_or_else(|| FeedParseError("Invalid YouTube playlistItems response: missing items array.".into()))?;
+    let playlist_id = Url::parse(feed_url).ok().and_then(|url| {
+        url.query_pairs().find(|(key, _)| key == "playlistId").map(|(_, value)| value.into_owned())
+    });
+    let mut playlist_url = Url::parse("https://www.youtube.com/playlist").expect("static YouTube URL is valid");
+    if let Some(id) = playlist_id.as_deref() { playlist_url.query_pairs_mut().append_pair("list", id); }
+    let mut items = Vec::with_capacity(values.len());
+    let mut channel_title = None;
+    for value in values {
+        let snippet = match value.get("snippet") { Some(value) => value, None => continue };
+        let video_id = snippet.get("resourceId").and_then(|resource| resource.get("videoId"))
+            .and_then(Value::as_str)
+            .or_else(|| value.get("contentDetails").and_then(|details| details.get("videoId")).and_then(Value::as_str));
+        let Some(video_id) = video_id.filter(|id| !id.is_empty()) else { continue; };
+        if channel_title.is_none() {
+            channel_title = json_string(snippet.get("channelTitle")).filter(|title| !title.is_empty());
+        }
+        let title = json_string(snippet.get("title")).filter(|title| !title.is_empty())
+            .unwrap_or_else(|| "Untitled YouTube video".into());
+        let description = json_string(snippet.get("description")).unwrap_or_default();
+        let pub_date = json_string(snippet.get("publishedAt"))
+            .or_else(|| json_string(value.get("contentDetails").and_then(|details| details.get("videoPublishedAt"))));
+        items.push(FeedItem {
+            guid: format!("youtube:video:{video_id}"),
+            title: Some(trim11(&title)),
+            url: Some(format!("https://www.youtube.com/watch?v={video_id}")),
+            description: truncate_description(&description), pub_date, added: None, modified: None,
+        });
+    }
+    let feed_title = channel_title.map(|title| format!("YouTube - {title}"))
+        .unwrap_or_else(|| "YouTube playlist".to_owned());
+    let pub_date = items.first().and_then(|item| item.pub_date.clone());
+    Ok(ParsedFeed { metadata: FeedMetadata {
+        feed_title: Some(feed_title), more_stories: Some(playlist_url.to_string()),
+        favicon_url: Some("https://www.youtube.com/favicon.ico".to_owned()), ttl: 0, pub_date,
+    }, items })
 }
 
 fn parse_xml_feed(
@@ -431,6 +476,28 @@ mod tests {
         assert_eq!(parsed.items[0].url.as_deref(), Some("https://example.com/external"));
         assert_eq!(parsed.items[0].guid, "https://example.com/external");
         assert_eq!(parsed.items[0].description, "fallback body");
+    }
+
+    #[test]
+    fn parses_youtube_data_api_playlist_items() {
+        let source = r#"{"kind":"youtube#playlistItemListResponse","items":[{"snippet":{"title":"Example video","description":"Video description","publishedAt":"2026-12-31T12:00:00Z","channelTitle":"Example channel","resourceId":{"kind":"youtube#video","videoId":"abc123"}}}]}"#;
+        let parsed = parse_feed(source, "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU123&maxResults=5&key=secret", None).unwrap();
+        assert_eq!(parsed.metadata.feed_title.as_deref(), Some("YouTube - Example channel"));
+        assert_eq!(parsed.metadata.more_stories.as_deref(), Some("https://www.youtube.com/playlist?list=UU123"));
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].guid, "youtube:video:abc123");
+        assert_eq!(parsed.items[0].url.as_deref(), Some("https://www.youtube.com/watch?v=abc123"));
+        assert_eq!(parsed.items[0].title.as_deref(), Some("Example video"));
+        assert_eq!(parsed.items[0].description, "Video description");
+        assert_eq!(parsed.items[0].pub_date.as_deref(), Some("2026-12-31T12:00:00Z"));
+    }
+
+    #[test]
+    fn recognizes_empty_youtube_playlist_response() {
+        let parsed = parse_feed(r#"{"kind":"youtube#playlistItemListResponse","items":[]}"#,
+            "https://www.googleapis.com/youtube/v3/playlistItems?playlistId=UU123", None).unwrap();
+        assert!(parsed.items.is_empty());
+        assert_eq!(parsed.metadata.more_stories.as_deref(), Some("https://www.youtube.com/playlist?list=UU123"));
     }
 
     #[test]
