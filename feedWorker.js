@@ -107,13 +107,13 @@ function handleResponseWithRust(data, txt, rust) {
             return;
         }
 
-        var parsed;
+        var parsedJson = null;
         try {
-            parsed = JSON.parse(rust.parse_feed_json(
+            parsedJson = rust.parse_feed_json(
                 cleaned,
                 data.url,
                 (data.feed && data.feed.faviconURL) || null
-            ));
+            );
         } catch (rustParseError) {
             // A valid feed that the Rust parser does not yet understand must
             // still be handled by the established browser DOMParser/JSON path.
@@ -121,6 +121,13 @@ function handleResponseWithRust(data, txt, rust) {
             console.warn('[RSS Live Links] Rust parser rejected this response; retrying with the legacy parser.', rustParseError);
             handleResponseLegacy(data, null, txt);
             return;
+        }
+        var parsed;
+        try {
+            parsed = JSON.parse(parsedJson);
+        } finally {
+            // 解析成对象后立刻丢掉 JSON 字符串（大订阅时是几 MB 的完整副本）
+            parsedJson = null;
         }
         // Retry recognized-but-empty parses before changing the source hash or
         // treating all previously stored items as deleted.
@@ -131,11 +138,21 @@ function handleResponseWithRust(data, txt, rust) {
             handleResponseLegacy(data, null, txt);
             return;
         }
+        // 走到这里不再需要原始响应和清洗副本：wasm 结果已经是独立对象。
+        // wasm 线性内存只增不减，JS 侧尽早放掉这几 MB 原文能直接压低解析峰值。
+        var fallbackHash = rustHash;
+        if (!fallbackHash && typeof sha256Sync === 'function') {
+            fallbackHash = sha256Sync(cleaned);
+        }
+        if (fallbackHash) {
+            txt = null;
+            cleaned = null;
+        }
         // Keep the hash update after successful Rust parsing. If parsing is
         // rejected above, handleResponseLegacy() must still see the old hash.
         if (rustHash) {
             data.response.feed.txtHash = rustHash;
-        } else if (!hasContentChanged(data, cleaned, null)) {
+        } else if (!hasContentChanged(data, fallbackHash ? null : cleaned, fallbackHash)) {
             endUpdate(data, false);
             return;
         }
