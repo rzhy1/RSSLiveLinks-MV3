@@ -290,7 +290,7 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
                     isValid = /<rss|<\?xml|feed/i.test(content);
                 } 
                 // 标准验证逻辑
-                else if (format === 'rss' || format === 'atom' || format === 'json-feed') {
+                else if (format === 'rss' || format === 'atom' || format === 'json-feed' || format === 'youtube-api') {
                     isValid = true;
                 }
                 // 宽松的回退检测
@@ -538,7 +538,7 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
                     const { content, finalUrl } = await fetchPartialContent(url, 4096, browserHeaders);
                     if (!content || content.length < 50) continue;
                     const format = detectContentFormat(content);
-                    if (format === 'rss' || format === 'atom' || format === 'json-feed' || isLikelyFeedContent(content)) {
+                    if (format === 'rss' || format === 'atom' || format === 'json-feed' || format === 'youtube-api' || isLikelyFeedContent(content)) {
                         const title = extractFeedTitle(content, format);
                         console.log(`[PROBE] HIT (content ${format}): ${url} → ${finalUrl}${title ? ' (title: ' + title + ')' : ''}`);
                         found.push({
@@ -751,10 +751,22 @@ function detectContentFormat(content) {
         return 'sitemap';
     }
     
-    // 2. 检测 JSON Feed
+    // 2. 检测 JSON Feed / YouTube Data API
     if (normalized.startsWith('{') || normalized.startsWith('[')) {
         try {
             const json = JSON.parse(content);
+            // 与 Rust detect_content_format 保持同一判定口径
+            if (json && json.kind === 'youtube#playlistItemListResponse') {
+                return 'youtube-api';
+            }
+            if (json && Array.isArray(json.items) && json.items.some(function(item) {
+                    return !!(item && (
+                        (item.snippet && item.snippet.resourceId && item.snippet.resourceId.videoId) ||
+                        (item.contentDetails && item.contentDetails.videoId)
+                    ));
+                })) {
+                return 'youtube-api';
+            }
             if ((json.version && json.version.startsWith("https://jsonfeed.org/version/")) ||
                 (json.items && Array.isArray(json.items))) {
                 return 'json-feed';

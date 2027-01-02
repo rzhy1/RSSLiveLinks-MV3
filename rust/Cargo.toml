@@ -12,3 +12,12 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = "warn"
+
+# WASM 体积优化：之前的 502KB 版本就是开了这些选项编译的，
+# 默认 release（opt-level=3、无 LTO、不 strip）会膨胀到 653KB。
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

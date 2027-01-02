@@ -40,6 +40,28 @@ pub fn parse_feed(
 fn parse_json_feed(source: &str, feed_url: &str) -> Result<ParsedFeed, FeedParseError> {
     let root: Value = serde_json::from_str(source)
         .map_err(|error| FeedParseError(format!("JSON Parsing Error: {error}")))?;
+    // Google API 的错误（Key 无效、配额用尽、播放列表不存在）都在 error.message 里，
+    // 直接把原因抛给界面，比"Unsupported JSON response"更容易定位问题。
+    if let Some(error) = root.get("error") {
+        let message = error.get("message").and_then(Value::as_str)
+            .or_else(|| error.as_str())
+            .unwrap_or("unknown API error");
+        // reason 是原因（keyInvalid / quotaExceeded 等），location 指出具体哪个请求参数非法
+        // （key / playlistId / maxResults），后者才是 "Invalid Value" 这类报错的排错关键。
+        let first_error = error.get("errors").and_then(Value::as_array).and_then(|list| list.first());
+        let reason = first_error.and_then(|first| first.get("reason")).and_then(Value::as_str);
+        let location = first_error.and_then(|first| first.get("location")).and_then(Value::as_str);
+        let detail = match (reason, location) {
+            (Some(reason), Some(location)) => Some(format!("{reason}: {location}")),
+            (Some(reason), None) => Some(reason.to_owned()),
+            (None, Some(location)) => Some(location.to_owned()),
+            (None, None) => None,
+        };
+        return Err(FeedParseError(match detail {
+            Some(detail) => format!("API error: {message} ({detail})"),
+            None => format!("API error: {message}"),
+        }));
+    }
     if is_youtube_playlist_response(&root) {
         return parse_youtube_playlist_items(&root, feed_url);
     }
@@ -103,18 +125,23 @@ fn parse_youtube_playlist_items(root: &Value, feed_url: &str) -> Result<ParsedFe
     let mut items = Vec::with_capacity(values.len());
     let mut channel_title = None;
     for value in values {
-        let snippet = match value.get("snippet") { Some(value) => value, None => continue };
-        let video_id = snippet.get("resourceId").and_then(|resource| resource.get("videoId"))
+        // part=contentDetails 的响应没有 snippet，不能直接跳过，否则整条订阅解析为空
+        let snippet = value.get("snippet");
+        let video_id = snippet
+            .and_then(|snippet| snippet.get("resourceId"))
+            .and_then(|resource| resource.get("videoId"))
             .and_then(Value::as_str)
             .or_else(|| value.get("contentDetails").and_then(|details| details.get("videoId")).and_then(Value::as_str));
         let Some(video_id) = video_id.filter(|id| !id.is_empty()) else { continue; };
         if channel_title.is_none() {
-            channel_title = json_string(snippet.get("channelTitle")).filter(|title| !title.is_empty());
+            channel_title = snippet.and_then(|snippet| json_string(snippet.get("channelTitle")))
+                .filter(|title| !title.is_empty());
         }
-        let title = json_string(snippet.get("title")).filter(|title| !title.is_empty())
+        let title = snippet.and_then(|snippet| json_string(snippet.get("title")))
+            .filter(|title| !title.is_empty())
             .unwrap_or_else(|| "Untitled YouTube video".into());
-        let description = json_string(snippet.get("description")).unwrap_or_default();
-        let pub_date = json_string(snippet.get("publishedAt"))
+        let description = snippet.and_then(|snippet| json_string(snippet.get("description"))).unwrap_or_default();
+        let pub_date = snippet.and_then(|snippet| json_string(snippet.get("publishedAt")))
             .or_else(|| json_string(value.get("contentDetails").and_then(|details| details.get("videoPublishedAt"))));
         items.push(FeedItem {
             guid: format!("youtube:video:{video_id}"),
@@ -498,6 +525,13 @@ mod tests {
             "https://www.googleapis.com/youtube/v3/playlistItems?playlistId=UU123", None).unwrap();
         assert!(parsed.items.is_empty());
         assert_eq!(parsed.metadata.more_stories.as_deref(), Some("https://www.youtube.com/playlist?list=UU123"));
+    }
+
+    #[test]
+    fn surfaces_google_api_error_reason_and_location() {
+        let source = r#"{"error":{"code":400,"message":"Invalid Value","errors":[{"message":"Invalid Value","reason":"badRequest","location":"key","locationType":"parameter"}]}}"#;
+        let error = parse_feed(source, "https://www.googleapis.com/youtube/v3/playlistItems?playlistId=UU123", None).unwrap_err();
+        assert_eq!(error.0, "API error: Invalid Value (badRequest: key)");
     }
 
     #[test]

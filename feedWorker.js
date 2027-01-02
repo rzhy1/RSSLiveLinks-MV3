@@ -351,6 +351,21 @@ function populateFromYouTubeDataAPI(data, jsonData) {
 }
 
 function populateFromJSON(data, jsonData, txt, txtHash) {
+    // Google API 的错误（Key 无效、配额用尽、播放列表不存在）在 error.message 里，
+    // 直接把原因抛出来，比"Unsupported JSON response"更容易定位问题。
+    if (jsonData && jsonData.error) {
+        var apiError = jsonData.error;
+        var apiMessage = typeof apiError === 'string'
+            ? apiError
+            : (apiError.message || 'unknown API error');
+        // reason 是原因（keyInvalid / quotaExceeded 等），location 指出具体哪个请求参数非法
+        // （key / playlistId / maxResults），后者才是 "Invalid Value" 这类报错的排错关键。
+        var firstError = apiError && apiError.errors && apiError.errors[0];
+        var apiReason = firstError && firstError.reason;
+        var apiLocation = firstError && firstError.location;
+        var apiDetail = [apiReason, apiLocation].filter(Boolean).join(': ');
+        throw new Error('API error: ' + apiMessage + (apiDetail ? ' (' + apiDetail + ')' : ''));
+    }
     // 不把任意 JSON API 错当成 JSON Feed，避免空解析覆盖已有订阅条目。
     var isYouTube = isYouTubeDataApiResponse(jsonData);
     if (!isYouTube && (!jsonData || !Array.isArray(jsonData.items))) {

@@ -216,7 +216,35 @@ XMLHttpRequestManager.prototype._enqueueRetryRequest = function(requestData) {
     }
 };
 
+// 订阅地址多为手工粘贴：首尾空格、成对引号、零宽字符都会让服务端
+// （典型是 Google API）直接返回 "Invalid Value"，这里做一次最小清洗。
+var loggedUrlFixes = new Set();
+
+function sanitizeFeedUrl(url) {
+    if (typeof url !== "string") return url;
+    var cleaned = url.trim().replace(/[\u200b-\u200d\ufeff]/g, "");
+    // 从网页/文档里复制来的 API 地址常带 HTML 转义，&amp; 会让后续参数全部错位
+    // （Google 收到的 key 变成 "amp;key"，于是报 Invalid Value）。
+    if (cleaned.indexOf("&amp;") !== -1) cleaned = cleaned.split("&amp;").join("&");
+    if (/[\s"'`]/.test(cleaned)) {
+        try {
+            var parsed = new URL(cleaned);
+            parsed.searchParams.forEach(function(value, key) {
+                var next = value.trim().replace(/^["'`]+|["'`]+$/g, "");
+                if (next !== value) parsed.searchParams.set(key, next);
+            });
+            cleaned = parsed.toString();
+        } catch (e) { /* 非法 URL 原样交给后续请求去报错 */ }
+    }
+    if (cleaned !== url && !loggedUrlFixes.has(cleaned)) {
+        loggedUrlFixes.add(cleaned);
+        console.log('[RSS Live Links] sanitized feed URL:', cleaned);
+    }
+    return cleaned;
+}
+
 XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, failFunc, timeout, preferProxy, priority) {
+    url = sanitizeFeedUrl(url);
     const priorityScore = priority === true
         ? Number.MAX_SAFE_INTEGER
         : Math.max(0, Number(priority) || 0);
@@ -443,9 +471,15 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
 
     try {
         fetch(requestUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal })
-            .then(res => {
+            .then(async res => {
                 if (!res.ok) {
-                    const err = new Error('HTTP ' + res.status);
+                    // 带上响应体片段：Google API 之类的错误原因就在 body 里
+                    let detail = '';
+                    try {
+                        const body = await res.text();
+                        detail = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                    } catch (e) { /* 读不到就算了 */ }
+                    const err = new Error('HTTP ' + res.status + (detail ? ': ' + detail : ''));
                     err.httpStatus = res.status;
                     if (res.status === 429 && res.headers) err.retryAfter = res.headers.get('Retry-After');
                     throw err;
@@ -538,7 +572,11 @@ XMLHttpRequestor.prototype._runXhr = function() {
                 }
                 this._completeSuccess(null, xhr.responseText);
             } else {
-                const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}`;
+                let detail = '';
+                try {
+                    detail = String(xhr.responseText || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                } catch (e) { /* 读不到就算了 */ }
+                const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}${detail ? ': ' + detail : ''}`;
                 recordAttempt(reason); this.handleFailure(reason, false);
             }
         };
