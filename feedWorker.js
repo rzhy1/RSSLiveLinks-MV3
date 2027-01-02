@@ -325,7 +325,7 @@ function populateFromYouTubeDataAPI(data, jsonData) {
     var newItems = (jsonData.items || []).map(function (itemJSON) {
         var snippet = itemJSON && itemJSON.snippet ? itemJSON.snippet : {};
         var videoId = (snippet.resourceId && snippet.resourceId.videoId) ||
-            (itemJSON.contentDetails && itemJSON.contentDetails.videoId);
+            (itemJSON && itemJSON.contentDetails && itemJSON.contentDetails.videoId);
         if (!videoId) return null;
         if (responseFeed.feedTitle === 'YouTube playlist' && snippet.channelTitle) {
             responseFeed.feedTitle = 'YouTube - ' + trim11(snippet.channelTitle);
