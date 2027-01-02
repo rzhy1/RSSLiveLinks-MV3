@@ -38,6 +38,23 @@ function isGitHubUrl(url) {
         || /(^|\.)github\.io$/.test(host);
 }
 
+// 订阅地址里常带 API Key / token。日志、错误信息和第三方代理都不该拿到明文，
+// 统一走这里脱敏（同时适用于 URL 与错误正文）。
+function redactSecrets(text) {
+    if (typeof text !== 'string' || !text) return text;
+    return text.replace(/(^|[^A-Za-z0-9_-])(key|api_key|apikey|token|access_token|secret)=([^&#\s"']*)/gi,
+        function(match, prefix, name) { return prefix + name + '=***'; });
+}
+
+// Google API（YouTube Data API 等）的地址里带着 API Key，绝不交给第三方公共代理。
+function isGoogleApiUrl(url) {
+    try {
+        return /(^|\.)googleapis\.com$/.test(new URL(url).hostname.toLowerCase());
+    } catch (e) {
+        return false;
+    }
+}
+
 // 是否允许使用第三方公共 CORS 代理（默认允许；可在设置页关闭，避免订阅地址交给第三方）
 var allowThirdPartyProxy = true;
 function setAllowThirdPartyProxy(allow) {
@@ -97,6 +114,8 @@ function isProxyAllowed(index, url) {
     if (index < 0 || index >= CORS_PROXY_SERVICES.length) return false;
     var service = CORS_PROXY_SERVICES[index];
     if (service.githubOnly && (!allowGitHubProxy || !isGitHubUrl(url))) return false;
+    // 带 API Key 的 Google API 地址不外发给第三方代理
+    if (service.thirdParty && isGoogleApiUrl(url)) return false;
     return !service.thirdParty || allowThirdPartyProxy;
 }
 
@@ -223,6 +242,9 @@ var loggedUrlFixes = new Set();
 function sanitizeFeedUrl(url) {
     if (typeof url !== "string") return url;
     var cleaned = url.trim().replace(/[\u200b-\u200d\ufeff]/g, "");
+    // 整条地址被引号/反引号包起来时（从文档里复制常见），必须先剥掉外层，
+    // 否则 new URL() 直接解析失败，脏地址会原样发出去。
+    cleaned = cleaned.replace(/^["'`\s]+/, "").replace(/["'`\s]+$/, "");
     // 从网页/文档里复制来的 API 地址常带 HTML 转义，&amp; 会让后续参数全部错位
     // （Google 收到的 key 变成 "amp;key"，于是报 Invalid Value）。
     if (cleaned.indexOf("&amp;") !== -1) cleaned = cleaned.split("&amp;").join("&");
@@ -238,7 +260,7 @@ function sanitizeFeedUrl(url) {
     }
     if (cleaned !== url && !loggedUrlFixes.has(cleaned)) {
         loggedUrlFixes.add(cleaned);
-        console.log('[RSS Live Links] sanitized feed URL:', cleaned);
+        console.log('[RSS Live Links] sanitized feed URL:', redactSecrets(cleaned));
     }
     return cleaned;
 }
@@ -273,9 +295,10 @@ XMLHttpRequestManager.prototype.runRequest = function(url, context, doneFunc, fa
     // 其他订阅是 直连 -> CORS 代理，代理偏好沿用历史记录。
     // GitHub 不沿用历史“代理优先”，每次都从 gh-proxy 开始。
     const proxied = (allowGitHubProxy && isGitHubUrl(url)) || !!preferProxy;
+    // 带 API Key 的 Google API 地址不进入任何第三方代理计划，只能直连。
     const proxyPlan = CORS_PROXY_SERVICES.filter(function(service) {
         return (!service.githubOnly || (allowGitHubProxy && isGitHubUrl(url))) &&
-            (!service.thirdParty || allowThirdPartyProxy);
+            (!service.thirdParty || (allowThirdPartyProxy && !isGoogleApiUrl(url)));
     });
     const firstProxy = proxied && proxyPlan.length > 0 ? 0 : -1;
     const proxyCount = proxyPlan.length;
@@ -358,10 +381,10 @@ XMLHttpRequestor.prototype._fail = function(errorMessage) {
     }
     this.isRetrying = true;
     const history = (this.requestData.attemptHistory || []).map((item, index) =>
-        `#${index + 1} ${item.endpoint}: ${item.reason} (HTTP ${item.status}, ${item.durationMs}ms)`
+        `#${index + 1} ${item.endpoint}: ${redactSecrets(item.reason)} (HTTP ${item.status}, ${item.durationMs}ms)`
     );
     this._releaseSlot();
-    const finalError = 'All attempts failed: ' + this.requestData.url + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || errorMessage);
+    const finalError = 'All attempts failed: ' + redactSecrets(this.requestData.url) + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || errorMessage);
     this.requestData.failFunc(this.requestData.context, finalError);
     (this.requestData.subscribers || []).forEach(function (subscriber) {
         try { subscriber.failFunc(subscriber.context, finalError); } catch (e) { console.error('Coalesced failure callback failed', e); }
@@ -465,7 +488,7 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
             this._fail(errMessage);
             return;
         }
-        console.warn(`Direct fetch failed for ${url}: ${errMessage}; continuing with proxy fallback`);
+        console.warn(`Direct fetch failed for ${redactSecrets(url)}: ${redactSecrets(errMessage)}; continuing with proxy fallback`);
         this.handleFailure(errMessage, true);
     };
 
@@ -477,7 +500,7 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
                     let detail = '';
                     try {
                         const body = await res.text();
-                        detail = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                        detail = redactSecrets(String(body || '').replace(/\s+/g, ' ').trim().slice(0, 240));
                     } catch (e) { /* 读不到就算了 */ }
                     const err = new Error('HTTP ' + res.status + (detail ? ': ' + detail : ''));
                     err.httpStatus = res.status;
@@ -516,7 +539,11 @@ XMLHttpRequestor.prototype._runDirectFetch = function() {
                 if (this._lastRetryAfter) this.requestData.retryAfterMs = parseRetryAfter(this._lastRetryAfter);
                 const msg = (err && err.name === 'AbortError')
                     ? `Timed out after ${Math.round(limitMs / 1000)} seconds`
-                    : (err && err.httpStatus ? `HTTP ${err.httpStatus}` : 'Network request failed: ' + (err && err.message ? err.message : err));
+                    // err.message 里已经带了非 2xx 的响应体片段（Google API 的错误原因就在这里），
+                    // 这里不能再退回只报状态码，否则新增的 API 错误提取逻辑白做。
+                    : (err && err.httpStatus
+                        ? redactSecrets(err.message)
+                        : 'Network request failed: ' + redactSecrets(err && err.message ? err.message : String(err)));
                 finish(msg, null, err && err.httpStatus);
             });
     } catch (e) {
@@ -574,7 +601,7 @@ XMLHttpRequestor.prototype._runXhr = function() {
             } else {
                 let detail = '';
                 try {
-                    detail = String(xhr.responseText || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                    detail = redactSecrets(String(xhr.responseText || '').replace(/\s+/g, ' ').trim().slice(0, 240));
                 } catch (e) { /* 读不到就算了 */ }
                 const reason = `HTTP ${xhr.status}${xhr.statusText ? " " + xhr.statusText : ""}${detail ? ': ' + detail : ''}`;
                 recordAttempt(reason); this.handleFailure(reason, false);
@@ -617,7 +644,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
     // 补一次直连再继续后面的代理。公共代理经常返回 522，而用户切换代理节点后
     // 直连往往已经恢复；不补直连会让这类订阅被历史偏好永久锁在失效的代理上。
     if (isProxied && !this.requestData.directTried) {
-        console.warn(`Proxy attempt failed for ${url}, trying direct before giving up (${errorMessage})`);
+        console.warn(`Proxy attempt failed for ${redactSecrets(url)}, trying direct before giving up (${redactSecrets(errorMessage)})`);
         this.isRetrying = true;
         this.requestData.retryCount = retryCount + 1;
         // 这次直连 + 当前代理之后的剩余代理（GitHub 之后还要再走 CORS 代理）
@@ -651,7 +678,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
             return;
         }
         const proxyPlan = this.requestData.proxyPlan || [];
-        console.warn(`Proxy ${(proxyPlan[proxyIndex] || {}).name || "unknown"} failed (${errorMessage}), switching to: ${(proxyPlan[nextProxyIndex] || {}).name || "unknown"}`);
+        console.warn(`Proxy ${(proxyPlan[proxyIndex] || {}).name || "unknown"} failed (${redactSecrets(errorMessage)}), switching to: ${(proxyPlan[nextProxyIndex] || {}).name || "unknown"}`);
         this.requestData.proxyIndex = nextProxyIndex;
     } else {
         // 原始请求失败 - 切换到代理模式；代理优先过的源从已试过的代理之后继续
@@ -660,7 +687,7 @@ XMLHttpRequestor.prototype._continueFailure = function(errorMessage) {
             this._fail(errorMessage);
             return;
         }
-        console.warn(`Direct request failed for ${url}, enabling proxy mode (${errorMessage})`);
+        console.warn(`Direct request failed for ${redactSecrets(url)}, enabling proxy mode (${redactSecrets(errorMessage)})`);
         this.requestData.isProxied = true;
         this.requestData.proxyIndex = firstProxy;
     }

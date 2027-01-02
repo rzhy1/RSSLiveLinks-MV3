@@ -520,6 +520,24 @@ mod tests {
     }
 
     #[test]
+    fn parses_content_details_only_playlist_items() {
+        let source = r#"{"kind":"youtube#playlistItemListResponse","items":[{"contentDetails":{"videoId":"cd001","videoPublishedAt":"2026-12-30T08:00:00Z"}},{"snippet":{"title":"no id"}},{"contentDetails":{"videoId":""},"snippet":{"title":"From snippet","resourceId":{"videoId":"snip002"}}}]}"#;
+        let parsed = parse_feed(source,
+            "https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=UU999&key=redacted", None).unwrap();
+        // 没有 videoId 的条目必须丢弃，不能生成空链接
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[0].guid, "youtube:video:cd001");
+        assert_eq!(parsed.items[0].url.as_deref(), Some("https://www.youtube.com/watch?v=cd001"));
+        assert_eq!(parsed.items[0].title.as_deref(), Some("Untitled YouTube video"));
+        assert!(parsed.items[0].description.is_empty());
+        assert_eq!(parsed.items[0].pub_date.as_deref(), Some("2026-12-30T08:00:00Z"));
+        assert_eq!(parsed.items[1].guid, "youtube:video:snip002");
+        assert_eq!(parsed.items[1].title.as_deref(), Some("From snippet"));
+        assert_eq!(parsed.metadata.feed_title.as_deref(), Some("YouTube playlist"));
+        assert_eq!(parsed.metadata.more_stories.as_deref(), Some("https://www.youtube.com/playlist?list=UU999"));
+    }
+
+    #[test]
     fn recognizes_empty_youtube_playlist_response() {
         let parsed = parse_feed(r#"{"kind":"youtube#playlistItemListResponse","items":[]}"#,
             "https://www.googleapis.com/youtube/v3/playlistItems?playlistId=UU123", None).unwrap();

@@ -65,7 +65,9 @@ jobs:
           cp "$wasm_file" "$baseline_file"
           original_size=$(wc -c < "$wasm_file" | tr -d ' ')
           wasm-opt --version
-          wasm-opt -Oz --strip-debug "$wasm_file" -o "$wasm_file.optimized"
+          # Rust 生成的 WASM 使用 memory.copy / memory.fill（Bulk Memory 指令），
+          # Binaryen 120 默认不启用该校验，必须显式打开，否则 wasm-opt 直接 Fatal。
+          wasm-opt -Oz --enable-bulk-memory --strip-debug "$wasm_file" -o "$wasm_file.optimized"
           optimized_size=$(wc -c < "$wasm_file.optimized" | tr -d ' ')
           if (( optimized_size < original_size )); then
             mv "$wasm_file.optimized" "$wasm_file"

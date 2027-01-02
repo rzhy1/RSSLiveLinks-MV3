@@ -75,6 +75,34 @@ test('WASM parser normalizes YouTube Data API playlistItems responses', () => {
   assert.equal(wasm.detect_content_format_wasm(source), 'youtube-api');
 });
 
+test('WASM parser handles contentDetails-only playlistItems responses', () => {
+  const source = JSON.stringify({
+    kind: 'youtube#playlistItemListResponse',
+    items: [
+      { kind: 'youtube#playlistItem', contentDetails: { videoId: 'cd001', videoPublishedAt: '2026-12-30T08:00:00Z' } },
+      { kind: 'youtube#playlistItem', snippet: { title: 'Item without any videoId' } },
+      { kind: 'youtube#playlistItem', contentDetails: { videoId: '' }, snippet: { title: 'From snippet', resourceId: { kind: 'youtube#video', videoId: 'snip002' } } }
+    ]
+  });
+  const parsed = JSON.parse(wasm.parse_feed_json(
+    source,
+    'https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=UU999&key=redacted',
+    null
+  ));
+  // 没有 videoId 的条目必须被丢弃，不能变成空链接条目
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].guid, 'youtube:video:cd001');
+  assert.equal(parsed.items[0].url, 'https://www.youtube.com/watch?v=cd001');
+  assert.equal(parsed.items[0].title, 'Untitled YouTube video');
+  assert.equal(parsed.items[0].description, '');
+  assert.equal(parsed.items[0].pubDate, '2026-12-30T08:00:00Z');
+  assert.equal(parsed.items[1].guid, 'youtube:video:snip002');
+  assert.equal(parsed.items[1].title, 'From snippet');
+  // 没有 snippet.channelTitle 时退回通用标题，但主页链接仍保留 playlistId
+  assert.equal(parsed.metadata.feedTitle, 'YouTube playlist');
+  assert.equal(parsed.metadata.moreStories, 'https://www.youtube.com/playlist?list=UU999');
+});
+
 test('WASM item diff preserves stable keys and update statistics', () => {
   const oldItems = {
     keep: { guid: 'keep', title: 'Before', url: 'https://example.com/a', description: 'old' }

@@ -35,6 +35,11 @@ function runUpdate(id, data) {
 	}
 	data.response = {};
 	data.id = id;
+	// 请求与解析必须用同一个清洗过的地址：否则请求成功、但解析器从脏地址里取不到 playlistId，
+	// 订阅主页链接会退化成 https://www.youtube.com/。
+	if (typeof sanitizeFeedUrl === 'function') {
+		data.url = sanitizeFeedUrl(data.url);
+	}
 	var feed = data.feed;
 	data.response.feed = {
 		updateCycleId: feed.updateCycleId,

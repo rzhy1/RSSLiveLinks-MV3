@@ -69,6 +69,34 @@ test('transport diagnostics retain both direct failure and proxy HTTP 522', asyn
   assert.match(requests[1].url, /^https:\/\/api\.allorigins\.win\//);
 });
 
+test('feed URL sanitizing strips wrapping quotes, decodes &amp; and keeps keys out of logs', () => {
+  const context = loadScript('xmlhttp.js', { URL });
+  const apiUrl = 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU123&key=AIzaSecret';
+
+  // 整条地址被引号包住时也必须清洗成功
+  assert.equal(context.sanitizeFeedUrl('"' + apiUrl + '"'), apiUrl);
+  assert.equal(context.sanitizeFeedUrl('  ' + apiUrl + '  '), apiUrl);
+  // 从网页复制来的 HTML 转义 &amp; 必须还原，否则参数全部错位
+  assert.equal(
+    context.sanitizeFeedUrl('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&amp;playlistId=UU123&amp;key=AIzaSecret'),
+    apiUrl
+  );
+  // 日志与错误信息里的 Key 一律脱敏
+  assert.equal(context.redactSecrets(apiUrl), 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU123&key=***');
+  assert.equal(context.redactSecrets('{"error":"bad key=AIzaSecret"}'), '{"error":"bad key=***"}');
+});
+
+test('Google API URLs never fall back to third-party CORS proxies', () => {
+  const context = loadScript('xmlhttp.js', { URL });
+  const apiUrl = 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU123&key=AIzaSecret';
+
+  assert.equal(context.isGoogleApiUrl(apiUrl), true);
+  assert.equal(context.isGoogleApiUrl('https://www.youtube.com/feeds/videos.xml?channel_id=UC1'), false);
+  // allorigins.win 是第三方代理（索引 1），对 Google API 必须禁用
+  assert.equal(context.isProxyAllowed(1, apiUrl), false);
+  assert.equal(context.isProxyAllowed(1, 'https://github.com/curl/curl/releases.atom'), true);
+});
+
 test('Feed.loadFeed assigns a new generation to every accepted refresh', () => {
   const captured = [];
   const context = loadScript('feed.js', {
