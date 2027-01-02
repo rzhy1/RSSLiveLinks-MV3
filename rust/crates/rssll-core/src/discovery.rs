@@ -33,12 +33,20 @@ pub fn detect_content_format(content: &str) -> &'static str {
     }
     if normalized.starts_with('{') || normalized.starts_with('[') {
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
+            let items = value.get("items").and_then(serde_json::Value::as_array);
+            let is_youtube_api = value.get("kind").and_then(serde_json::Value::as_str)
+                == Some("youtube#playlistItemListResponse")
+                || items.is_some_and(|items| items.iter().any(|item| {
+                    item.get("snippet").and_then(|snippet| snippet.get("resourceId"))
+                        .and_then(|resource| resource.get("videoId")).and_then(serde_json::Value::as_str).is_some()
+                        || item.get("contentDetails").and_then(|details| details.get("videoId"))
+                            .and_then(serde_json::Value::as_str).is_some()
+                }));
+            if is_youtube_api { return "youtube-api"; }
             let is_json_feed = value.get("version").and_then(serde_json::Value::as_str)
                 .is_some_and(|version| version.starts_with("https://jsonfeed.org/version/"))
-                || value.get("items").and_then(serde_json::Value::as_array).is_some();
-            if is_json_feed {
-                return "json-feed";
-            }
+                || items.is_some();
+            if is_json_feed { return "json-feed"; }
         }
     }
     if normalized.contains("<rss")
@@ -90,6 +98,7 @@ mod tests {
         assert_eq!(detect_content_format("<rss version='2.0'><channel/></rss>"), "rss");
         assert_eq!(detect_content_format("<feed xmlns='http://www.w3.org/2005/Atom'><entry/></feed>"), "atom");
         assert_eq!(detect_content_format(r#"{"version":"https://jsonfeed.org/version/1.1","items":[]}"#), "json-feed");
+        assert_eq!(detect_content_format(r#"{"kind":"youtube#playlistItemListResponse","items":[]}"#), "youtube-api");
         assert_eq!(detect_content_format("<urlset><url><loc>https://example.com</loc></url></urlset>"), "sitemap");
         assert_eq!(detect_content_format("<html><body>hello</body></html>"), "unknown");
         assert_eq!(detect_content_format("  "), "empty");

@@ -45,6 +45,36 @@ test('WASM parser handles RSS 2.0, Atom 1.0 and JSON Feed fixtures', () => {
   assert.equal(titleFallback.items[0].title, 'Unknown title');
 });
 
+test('WASM parser normalizes YouTube Data API playlistItems responses', () => {
+  const source = JSON.stringify({
+    kind: 'youtube#playlistItemListResponse',
+    items: [{
+      kind: 'youtube#playlistItem',
+      snippet: {
+        title: 'Example video',
+        description: 'Video description',
+        publishedAt: '2026-12-31T12:00:00Z',
+        channelTitle: 'Example channel',
+        resourceId: { kind: 'youtube#video', videoId: 'abc123' }
+      }
+    }]
+  });
+  const parsed = JSON.parse(wasm.parse_feed_json(
+    source,
+    'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU123&maxResults=5&key=not-logged',
+    null
+  ));
+  assert.equal(parsed.metadata.feedTitle, 'YouTube - Example channel');
+  assert.equal(parsed.metadata.moreStories, 'https://www.youtube.com/playlist?list=UU123');
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].guid, 'youtube:video:abc123');
+  assert.equal(parsed.items[0].url, 'https://www.youtube.com/watch?v=abc123');
+  assert.equal(parsed.items[0].title, 'Example video');
+  assert.equal(parsed.items[0].description, 'Video description');
+  assert.equal(parsed.items[0].pubDate, '2026-12-31T12:00:00Z');
+  assert.equal(wasm.detect_content_format_wasm(source), 'youtube-api');
+});
+
 test('WASM item diff preserves stable keys and update statistics', () => {
   const oldItems = {
     keep: { guid: 'keep', title: 'Before', url: 'https://example.com/a', description: 'old' }
