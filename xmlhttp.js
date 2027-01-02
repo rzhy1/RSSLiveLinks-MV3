@@ -38,14 +38,6 @@ function isGitHubUrl(url) {
         || /(^|\.)github\.io$/.test(host);
 }
 
-// 订阅地址里常带 API Key / token。日志、错误信息和第三方代理都不该拿到明文，
-// 统一走这里脱敏（同时适用于 URL 与错误正文）。
-function redactSecrets(text) {
-    if (typeof text !== 'string' || !text) return text;
-    return text.replace(/(^|[^A-Za-z0-9_-])(key|api_key|apikey|token|access_token|secret)=([^&#\s"']*)/gi,
-        function(match, prefix, name) { return prefix + name + '=***'; });
-}
-
 // Google API（YouTube Data API 等）的地址里带着 API Key，绝不交给第三方公共代理。
 function isGoogleApiUrl(url) {
     try {
@@ -384,7 +376,7 @@ XMLHttpRequestor.prototype._fail = function(errorMessage) {
         `#${index + 1} ${item.endpoint}: ${redactSecrets(item.reason)} (HTTP ${item.status}, ${item.durationMs}ms)`
     );
     this._releaseSlot();
-    const finalError = 'All attempts failed: ' + redactSecrets(this.requestData.url) + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || errorMessage);
+    const finalError = 'All attempts failed: ' + redactSecrets(this.requestData.url) + String.fromCharCode(10) + (history.join(String.fromCharCode(10)) || redactSecrets(errorMessage));
     this.requestData.failFunc(this.requestData.context, finalError);
     (this.requestData.subscribers || []).forEach(function (subscriber) {
         try { subscriber.failFunc(subscriber.context, finalError); } catch (e) { console.error('Coalesced failure callback failed', e); }

@@ -31,6 +31,11 @@ const closedTabs = new Set();     // 存放已关闭但可能仍有异步验证�
 const probeCache = new Map();     // per-origin 探测缓存: origin → { timestamp, feeds }
 const PROBE_CACHE_TTL = 5 * 60 * 1000; // 5 分钟缓存
 const PROBE_CACHE_MAX = 200;      // 硬上限：超过则淘汰最旧条目，防止 offscreen 常驻无限增长
+// 日志脱敏：订阅地址可能带 API Key。redactSecrets 定义在 utilities.js，
+// 先于 background.js 加载；这里保留一层判断，避免单独加载本文件时炸掉日志路径。
+function redactLog(value) {
+	return typeof redactSecrets === 'function' ? redactSecrets(value) : value;
+}
 window.addEventListener("load", init, false);
 var manifest = {version: "unknown"};
 var noAutoUpdates = false;
@@ -276,7 +281,7 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
                     }
                 }
             } catch (e) {
-                console.log(`[VALIDATOR] HEAD error for ${candidate.url}:`, e.message);
+                console.log(`[VALIDATOR] HEAD error for ${redactLog(candidate.url)}:`, e.message);
             }
             
             // 2.2 如果HEAD失败或content-type不是feed类型，尝试GET部分内容做真正的内容验证
@@ -315,10 +320,10 @@ async function validateFeedCandidates(candidates, tabId, pageUrl) {
                     faviconURL: `https://www.google.com/s2/favicons?domain=${new URL(candidate.url).hostname}`
                 });
             } else {
-                console.log(`[VALIDATOR] REJECTED: ${candidate.url} (format: ${format})`);
+                console.log(`[VALIDATOR] REJECTED: ${redactLog(candidate.url)} (format: ${format})`);
             }
         } catch (e) {
-            console.log(`[VALIDATOR] Skipping candidate ${candidate.url}:`, e.message);
+            console.log(`[VALIDATOR] Skipping candidate ${redactLog(candidate.url)}:`, e.message);
         }
     }
 
@@ -569,7 +574,7 @@ async function probeFeedPaths(origin, tabId, existingCands, feedAccept) {
     for (const item of found) {
         const key = normalizeUrl(item.finalUrl || item.url);
         if (seenNormalized.has(key)) {
-            console.log(`[PROBE] Dedup-phase1 (URL): ${item.url} → already covered`);
+            console.log(`[PROBE] Dedup-phase1 (URL): ${redactLog(item.url)} → already covered`);
             continue;
         }
         seenNormalized.add(key);
@@ -723,7 +728,7 @@ async function fetchPartialContent(url, maxBytes, extraHeaders) {
         const textContent = new TextDecoder().decode(contentChunk);
         return { content: textContent, finalUrl: response.url };
     } catch (e) {
-        console.error(`Failed to fetch partial content for ${url}:`, e);
+        console.error(`Failed to fetch partial content for ${redactLog(url)}:`, e);
         return { content: "", finalUrl: url };
     }
 }
@@ -1986,7 +1991,7 @@ function buildFeedInfo() {
 		} catch(e) { console.error("Local storage seenState deletion failed: " + e); }
 		try {
 			delete localStorage["feed:" + url];
-		} catch(e) { console.error("Local storage feed URL deletion failed for feed:" + url + ": " + e); }
+		} catch(e) { console.error("Local storage feed URL deletion failed for feed:" + redactLog(url) + ": " + e); }
 		deleteBookmarkFolder(deletedFeed);
 		dels = true;
 	}
@@ -2296,7 +2301,7 @@ function clearRssCache() {
             feed.updating = false;               // 解锁更新状态
             feed._loadStartedAt = 0;
             // 保留 txtHash / moreStories，避免清空缓存命中状态和主页元数据。
-console.warn(`[重置] 卡住的订阅：${feed.name} (${feed.url})`);
+console.warn(`[重置] 卡住的订阅：${feed.name} (${redactLog(feed.url)})`);
             resetCount++;
             try {
                 feed.loadFeed(options.defaultTimeout);

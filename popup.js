@@ -769,7 +769,7 @@ function createTabFeedDiv(tabFeed) {
 	
 	var titleText = document.createElement("span");
 
-	titleText.title = tabFeed.url;
+	titleText.title = redactSecrets(tabFeed.url);
 	title.onclick = addTabFeed;
 	if (feedPositions[tabFeed.url] == undefined) {
 		title.className = "itemTitle unsubscribedTitle";
@@ -936,7 +936,7 @@ function getGroupToolTip(group) {
 
 function getFeedToolTip(feed) {
 	var toolTip = feed.feedTitle ? feed.feedTitle : feed.name;
-	toolTip += '\n' + feed.url;
+	toolTip += '\n' + redactSecrets(feed.url);
 	if (feed.pubDate) {
 		toolTip += '\n' + chrome.i18n.getMessage("feed_tooltip_pubdate",[feed.pubDate.toLocaleString()]);
 	}

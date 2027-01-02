@@ -863,7 +863,7 @@ function addToScrollPane(feed, div, clickFunction, index, dblClickFunction) {
 	rowDiv.feed = feed;
 	rowDiv.container = div;
 	rowDiv.onclick = clickFunction;
-	rowDiv.title = feed.name + "\n" + feed.url;
+	rowDiv.title = feed.name + "\n" + redactSecrets(feed.url);
 	if (currentFeedData.feedsByURL[feed.url] != undefined) {
 		var currentFeed = currentFeedData.feeds[currentFeedData.feedsByURL[feed.url]];
 		rowDiv.title = rowDiv.title + "\n" + (currentFeed.ttl > 0 ? chrome.i18n.getMessage("opt_subsTTTtlPresent", [""+currentFeed.ttl]) : chrome.i18n.getMessage("opt_subsTTTtlAbsent"))

@@ -37,6 +37,16 @@ function trim11 (str) {
 
 var isoDateRE = /([0-9]{4})(-([0-9]{2})(-([0-9]{2})(T([0-9]{2}):([0-9]{2})(:([0-9]{2})(\.([0-9]+))?)?(Z|(([-+])([0-9]{2}):([0-9]{2})))?)?)?)?/;
 
+// 订阅地址里常带 API Key / token：日志、错误信息、界面 tooltip 都不该出现明文。
+// 前缀不能是字母/数字/-/_，避免把 monkey=、publickey= 这类普通参数误伤。
+var SECRET_PARAM_PATTERN = /(^|[^A-Za-z0-9_-])(api_?key|apikey|access_token|refresh_token|client_secret|private_key|password|passwd|signature|sig|token|secret|key|auth)=([^&#\s"']*)/gi;
+function redactSecrets(text) {
+	if (typeof text !== 'string' || !text) return text;
+	return text.replace(SECRET_PARAM_PATTERN, function(match, prefix, name) {
+		return prefix + name + '=***';
+	});
+}
+
 function timeStampToDate(timestamp) {
 	var d = timestamp ? String(timestamp).match(isoDateRE) : null;
 
